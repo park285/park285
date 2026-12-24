@@ -29,8 +29,7 @@ MERGED_PRS_URL = (
 
 GRAPHQL_URL = "https://api.github.com/graphql"
 USER_AGENT = f"{USERNAME}-profile-generator/1.0"
-ORBIT_WIDTH = 420
-ORBIT_HEIGHT = 280
+CARD_WIDTH = 404
 
 SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
@@ -39,10 +38,12 @@ THEMES: dict[str, dict[str, str]] = {
     "light": {
         "canvas": "#ffffff",
         "fg": "#111113",
+        "fg2": "#24292f",
         "muted": "#4b515c",
         "subtle": "#6e7681",
         "border": "#cfd6df",
         "divider": "#dfe4ec",
+        "track": "#ebeff5",
         "orbit": "#c5ccd8",
         "orbit_inner": "#aeb7c7",
         "radial": "#d5dbe6",
@@ -51,14 +52,21 @@ THEMES: dict[str, dict[str, str]] = {
         "accent_soft": "#6f77d8",
         "accent_hi": "#a8aeff",
         "gold_fill": "#c99b1e",
+        "lang_1": "#525ac7",
+        "lang_2": "#30353e",
+        "lang_3": "#7d8594",
+        "lang_4": "#b8c0cd",
+        "issue_bar": "#a8b1bf",
     },
     "dark": {
         "canvas": "#0d1117",
         "fg": "#f0f4f8",
+        "fg2": "#cfd7e0",
         "muted": "#939da8",
         "subtle": "#747e8a",
         "border": "#303741",
         "divider": "#232932",
+        "track": "#1a2028",
         "orbit": "#333c48",
         "orbit_inner": "#414c5c",
         "radial": "#252c37",
@@ -67,18 +75,23 @@ THEMES: dict[str, dict[str, str]] = {
         "accent_soft": "#767ee6",
         "accent_hi": "#cdd1ff",
         "gold_fill": "#dec066",
+        "lang_1": "#858eff",
+        "lang_2": "#a3acb8",
+        "lang_3": "#67707d",
+        "lang_4": "#424b57",
+        "issue_bar": "#5b6572",
     },
 }
 
 ORBIT_SLOTS: list[tuple[float, int, str]] = [
-    (56.0, -50, "start"),
-    (56.0, 50, "start"),
-    (56.0, 130, "end"),
-    (56.0, -130, "end"),
-    (92.0, 0, "start"),
-    (92.0, 180, "end"),
-    (92.0, -90, "start"),
-    (92.0, 90, "end"),
+    (54.0, -50, "start"),
+    (54.0, 50, "start"),
+    (54.0, 130, "end"),
+    (54.0, -130, "end"),
+    (90.0, 0, "start"),
+    (90.0, 180, "end"),
+    (90.0, -90, "start"),
+    (90.0, 90, "end"),
 ]
 
 ANIM_CSS = """
@@ -365,13 +378,8 @@ def format_kpi(value: int) -> str:
     return f"{value:02d}" if value < 100 else str(value)
 
 
-def format_contribution(repo: RepoStat) -> str:
-    if repo.merged_prs and repo.issues:
-        return f"{repo.merged_prs}\u00a0PR\u00a0·\u00a0{repo.issues}\u00a0iss"
-    if repo.merged_prs:
-        unit = "PRs" if repo.merged_prs > 1 else "PR"
-        return f"{repo.merged_prs}\u00a0{unit}"
-    return f"{repo.issues}\u00a0iss"
+def kpi_accent_x(base_x: float, text: str) -> float:
+    return base_x + len(text) * 20.5 + 11.0
 
 
 def kapu_mark(x: float, y: float, scale: float, fill: str) -> str:
@@ -413,14 +421,75 @@ def antenna_line_mark(cx: float, cy: float, t: dict[str, str]) -> str:
     )
 
 
-def render_orbit_svg(m: ProfileMetrics, mode: str) -> str:
+def polar_arc(cx: float, cy: float, r: float, a0: float, a1: float) -> str:
+    r0, r1 = math.radians(a0), math.radians(a1)
+    x0, y0 = cx + r * math.cos(r0), cy + r * math.sin(r0)
+    x1, y1 = cx + r * math.cos(r1), cy + r * math.sin(r1)
+    large = 1 if (a1 - a0) > 180 else 0
+    return f"M {x0:.2f} {y0:.2f} A {r:.2f} {r:.2f} 0 {large} 1 {x1:.2f} {y1:.2f}"
+
+
+def render_identity_card(m: ProfileMetrics, mode: str) -> str:
     t = THEMES[mode]
-    uid = f"orb_{mode}"
-    w, h = ORBIT_WIDTH, ORBIT_HEIGHT
-    card_w, card_h = w - 3, h - 3
-    cx, cy = w / 2.0, 148.0
-    r_in, r_out = 56.0, 92.0
-    rx_ell, ry_ell = 112.0, 29.0
+    uid = f"cid_{mode}"
+    pr_txt = format_kpi(m.merged_prs)
+    repo_txt = format_kpi(m.upstream_repos)
+    bug_txt = format_kpi(m.bug_reports)
+    note_txt = format_kpi(m.field_notes)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="270" viewBox="0 0 {CARD_WIDTH} 270" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} identity and upstream metrics">
+  <defs>
+    <clipPath id="cardClip_{uid}">
+      <rect x="1.5" y="1.5" width="401" height="260" rx="8"/>
+    </clipPath>
+    <linearGradient id="topRule_{uid}" x1="0" y1="0" x2="{CARD_WIDTH}" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="{t["accent"]}" stop-opacity="0.96"/>
+      <stop offset="65%" stop-color="{t["accent"]}" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="{t["accent"]}" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="glint_{uid}" x1="-140" y1="0" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
+      <stop offset="50%" stop-color="{t["accent_hi"]}" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
+      <animate attributeName="x1" values="-140;460;460" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="0;600;600" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
+    </linearGradient>
+  </defs>
+{ANIM_CSS}
+  <g clip-path="url(#cardClip_{uid})">
+    <rect x="1.5" y="1.5" width="401" height="260" rx="8" fill="{t["canvas"]}"/>
+    <rect x="1.5" y="1.5" width="401" height="3" fill="url(#topRule_{uid})"/>
+    <rect class="motion-only" x="1.5" y="1.5" width="401" height="3" fill="url(#glint_{uid})"/>
+  </g>
+  <rect x="1.5" y="1.5" width="401" height="260" rx="8" stroke="{t["border"]}" stroke-width="1"/>
+
+  <text x="22" y="54" fill="{t["fg"]}" font-family="{SANS}" font-size="38" font-weight="700" letter-spacing="-1.5">{esc(DISPLAY_NAME)}</text>
+  <text x="120" y="54" fill="{t["subtle"]}" font-family="{MONO}" font-size="14.5">@{esc(USERNAME)}</text>
+  <text x="22" y="80" fill="{t["muted"]}" font-family="{SANS}" font-size="13.5">{esc(TAGLINE)}</text>
+
+  <line x1="22" y1="100.5" x2="382" y2="100.5" stroke="{t["divider"]}" stroke-width="1"/>
+
+  <text x="22" y="147" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{pr_txt}</text>
+  <circle cx="{kpi_accent_x(22, pr_txt):.1f}" cy="135" r="3.2" fill="{t["accent"]}"/>
+  <text x="22" y="167" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Merged PRs</text>
+
+  <text x="210" y="147" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{repo_txt}</text>
+  <text x="210" y="167" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Repositories</text>
+
+  <text x="22" y="220" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{bug_txt}</text>
+  {star_4pt(kpi_accent_x(22, bug_txt), 208, 4.9, t["gold_fill"], cls="star-shimmer", style="animation-delay:-1.1s")}
+  <text x="22" y="240" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Bug reports</text>
+
+  <text x="210" y="220" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{note_txt}</text>
+  <text x="210" y="240" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Field notes</text>
+</svg>
+"""
+
+
+def render_orbit_card(m: ProfileMetrics, mode: str) -> str:
+    t = THEMES[mode]
+    cx, cy = 202.0, 140.0
+    r_in, r_out = 54.0, 90.0
+    rx_ell, ry_ell = 108.0, 28.0
 
     tick_lines = []
     for tdeg in (45, 135, 225, 315):
@@ -527,55 +596,149 @@ def render_orbit_svg(m: ProfileMetrics, mode: str) -> str:
             )
             lcol, fw = t["muted"], "500"
 
-        dx = 12.0 if anchor == "start" else -12.0
-        dy = 4.3
+        dx = 11.5 if anchor == "start" else -11.5
+        dy = 4.2
         if deg_a == -90:
-            dx, dy = 11.5, 3.8
+            dx, dy = 11.0, 3.8
         elif deg_a == 90:
-            dx, dy = -11.5, 4.3
+            dx, dy = -11.0, 4.2
         orbit_parts.append(
             f'<text x="{nx+dx:.1f}" y="{ny+dy:.1f}" text-anchor="{anchor}" '
             f'fill="{lcol}" stroke="{t["canvas"]}" stroke-width="5" paint-order="stroke" stroke-linejoin="round" '
-            f'font-family="{MONO}" font-size="12.5" font-weight="{fw}">{esc(repo.short_name)}</text>'
+            f'font-family="{MONO}" font-size="12" font-weight="{fw}">{esc(repo.short_name)}</text>'
         )
 
-    leg_y = h - 16
-    leg_x = w - 96
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream orbit map">
-  <defs>
-    <clipPath id="cardClip_{uid}">
-      <rect x="1.5" y="1.5" width="{card_w}" height="{card_h}" rx="8"/>
-    </clipPath>
-    <linearGradient id="topRule_{uid}" x1="0" y1="0" x2="{w}" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="{t["accent"]}" stop-opacity="0.96"/>
-      <stop offset="65%" stop-color="{t["accent"]}" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="{t["accent"]}" stop-opacity="0.22"/>
-    </linearGradient>
-    <linearGradient id="glint_{uid}" x1="-140" y1="0" x2="0" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
-      <stop offset="50%" stop-color="{t["accent_hi"]}" stop-opacity="0.92"/>
-      <stop offset="100%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
-      <animate attributeName="x1" values="-140;{w+60};{w+60}" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
-      <animate attributeName="x2" values="0;{w+200};{w+200}" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
-    </linearGradient>
-  </defs>
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="270" viewBox="0 0 {CARD_WIDTH} 270" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream orbit map">
 {ANIM_CSS}
-  <g clip-path="url(#cardClip_{uid})">
-    <rect x="1.5" y="1.5" width="{card_w}" height="{card_h}" rx="8" fill="{t["canvas"]}"/>
-    <rect x="1.5" y="1.5" width="{card_w}" height="3" fill="url(#topRule_{uid})"/>
-    <rect class="motion-only" x="1.5" y="1.5" width="{card_w}" height="3" fill="url(#glint_{uid})"/>
-  </g>
-  <rect x="1.5" y="1.5" width="{card_w}" height="{card_h}" rx="8" stroke="{t["border"]}" stroke-width="1"/>
+  <rect x="1.5" y="1.5" width="401" height="260" rx="8" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1"/>
 
-  <text x="20" y="31" fill="{t["fg"]}" font-family="{SANS}" font-size="14.5" font-weight="600">Orbit Map</text>
-  {antenna_line_mark(w - 22, 26, t)}
+  <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14" font-weight="600">Orbit Map</text>
+  {antenna_line_mark(382, 25, t)}
 
   {" ".join(orbit_parts)}
 
-  <circle cx="{leg_x}" cy="{leg_y}" r="2.8" fill="{t["accent"]}"/>
-  <text x="{leg_x+8}" y="{leg_y+4}" fill="{t["subtle"]}" font-family="{MONO}" font-size="11">PR</text>
-  {star_4pt(leg_x+36, leg_y, 3.7, t["gold_fill"])}
-  <text x="{leg_x+45}" y="{leg_y+4}" fill="{t["subtle"]}" font-family="{MONO}" font-size="11">Report</text>
+  <circle cx="312" cy="246" r="2.7" fill="{t["accent"]}"/>
+  <text x="320" y="250" fill="{t["subtle"]}" font-family="{MONO}" font-size="10.5">PR</text>
+  {star_4pt(347, 246, 3.6, t["gold_fill"])}
+  <text x="356" y="250" fill="{t["subtle"]}" font-family="{MONO}" font-size="10.5">Report</text>
+</svg>
+"""
+
+
+def render_repos_card(m: ProfileMetrics, mode: str) -> str:
+    t = THEMES[mode]
+    max_total = max((r.total for r in m.footprint), default=1)
+    rows = []
+    for idx, repo in enumerate(m.footprint):
+        ry = 71 + idx * 29
+        bar_x = 114
+        bar_max_w = 166
+        mw = round((repo.merged_prs / max_total) * bar_max_w)
+        iw = round((repo.issues / max_total) * bar_max_w)
+        if repo.merged_prs and repo.issues:
+            meta = (
+                f'<tspan fill="{t["fg2"]}">{repo.merged_prs}</tspan><tspan fill="{t["subtle"]}"> PR · </tspan>'
+                f'<tspan fill="{t["fg2"]}">{repo.issues}</tspan><tspan fill="{t["subtle"]}"> iss</tspan>'
+            )
+        elif repo.merged_prs:
+            unit = " PRs" if repo.merged_prs > 1 else " PR"
+            meta = f'<tspan fill="{t["fg2"]}">{repo.merged_prs}</tspan><tspan fill="{t["subtle"]}">{unit}</tspan>'
+        else:
+            meta = f'<tspan fill="{t["fg2"]}">{repo.issues}</tspan><tspan fill="{t["subtle"]}"> iss</tspan>'
+
+        rows.append(
+            f'<text x="20" y="{ry}" fill="{t["fg2"]}" font-family="{MONO}" font-size="13.5" font-weight="500">{esc(repo.short_name)}</text>'
+        )
+        rows.append(
+            f'<rect x="{bar_x}" y="{ry-9}" width="{bar_max_w}" height="8.5" rx="2.5" fill="{t["track"]}"/>'
+        )
+        cur_x = float(bar_x)
+        if mw > 0:
+            w_draw = mw - (2.0 if iw > 0 else 0.0)
+            rows.append(
+                f'<rect x="{cur_x:.1f}" y="{ry-9}" width="{max(3.0, w_draw):.1f}" height="8.5" rx="2.5" fill="{t["accent"]}"/>'
+            )
+            cur_x += mw
+        if iw > 0:
+            rows.append(
+                f'<rect x="{cur_x + (1.5 if mw > 0 else 0):.1f}" y="{ry-9}" width="{max(3.0, iw - (1.5 if mw > 0 else 0)):.1f}" height="8.5" rx="2.5" fill="{t["issue_bar"]}"/>'
+            )
+        rows.append(f'<text x="384" y="{ry}" text-anchor="end" font-family="{MONO}" font-size="12">{meta}</text>')
+
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="244" viewBox="0 0 {CARD_WIDTH} 244" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream repositories">
+  <rect x="1.5" y="1.5" width="401" height="236" rx="8" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1"/>
+  <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14.5" font-weight="600">Repositories</text>
+  <text x="384" y="30" text-anchor="end" font-family="{MONO}" font-size="11">
+    <tspan fill="{t["accent"]}">■</tspan><tspan fill="{t["subtle"]}"> PR  </tspan>
+    <tspan fill="{t["issue_bar"]}">■</tspan><tspan fill="{t["subtle"]}"> Issue</tspan>
+  </text>
+  <line x1="20" y1="43.5" x2="384" y2="43.5" stroke="{t["divider"]}" stroke-width="1"/>
+  {" ".join(rows)}
+</svg>
+"""
+
+
+def render_languages_card(m: ProfileMetrics, mode: str) -> str:
+    t = THEMES[mode]
+    lang_cols = [t["lang_1"], t["lang_2"], t["lang_3"], t["lang_4"]]
+    cx, cy, r = 108.0, 140.0, 52.0
+    total_cnt = sum(c for _, _, c in m.languages)
+
+    ring_parts = [
+        f'<circle class="orbit-inner-track" cx="{cx:.1f}" cy="{cy:.1f}" r="66" stroke="{t["divider"]}" stroke-width="1" stroke-dasharray="3 4"/>',
+    ]
+    for td in (45, 135, 225, 315):
+        tr = math.radians(td)
+        ring_parts.append(
+            f'<line x1="{cx+66.5*math.cos(tr):.1f}" y1="{cy+66.5*math.sin(tr):.1f}" '
+            f'x2="{cx+71*math.cos(tr):.1f}" y2="{cy+71*math.sin(tr):.1f}" stroke="{t["tick"]}" stroke-width="1.1"/>'
+        )
+
+    if not m.languages:
+        ring_parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" stroke="{t["track"]}" stroke-width="13" fill="none"/>')
+    elif len(m.languages) == 1:
+        ring_parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" stroke="{lang_cols[0]}" stroke-width="13" fill="none"/>')
+    else:
+        angle = -90.0
+        gap = 3.0
+        for idx, (_, pct, _) in enumerate(m.languages):
+            sweep = max(4.0, (pct / 100.0) * 360.0 - gap)
+            col = lang_cols[min(idx, len(lang_cols) - 1)]
+            ring_parts.append(
+                f'<path d="{polar_arc(cx, cy, r, angle, angle + sweep)}" stroke="{col}" stroke-width="13" stroke-linecap="butt" fill="none"/>'
+            )
+            angle += sweep + gap
+
+    ring_parts.append(
+        f'<text x="{cx:.1f}" y="{cy+4:.1f}" text-anchor="middle" fill="{t["fg"]}" font-family="{MONO}" font-size="24" font-weight="600">{format_kpi(total_cnt)}</text>'
+    )
+    ring_parts.append(
+        f'<text x="{cx:.1f}" y="{cy+21:.1f}" text-anchor="middle" fill="{t["subtle"]}" font-family="{SANS}" font-size="11">total</text>'
+    )
+
+    legend_parts = []
+    start_y = 95
+    for idx, (lname, pct, cnt) in enumerate(m.languages):
+        ly = start_y + idx * 31
+        col = lang_cols[min(idx, len(lang_cols) - 1)]
+        legend_parts.append(f'<rect x="206" y="{ly-10}" width="9" height="9" rx="2" fill="{col}"/>')
+        legend_parts.append(
+            f'<text x="223" y="{ly-1}" fill="{t["fg2"]}" font-family="{SANS}" font-size="13.5" font-weight="500">{esc(lname)}</text>'
+        )
+        legend_parts.append(
+            f'<text x="384" y="{ly-1}" text-anchor="end" font-family="{MONO}" font-size="12.5">'
+            f'<tspan fill="{t["fg"]}" font-weight="600">{pct}%</tspan>'
+            f'<tspan fill="{t["subtle"]}"> ({cnt})</tspan></text>'
+        )
+
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="244" viewBox="0 0 {CARD_WIDTH} 244" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream languages">
+{ANIM_CSS}
+  <rect x="1.5" y="1.5" width="401" height="236" rx="8" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1"/>
+  <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14.5" font-weight="600">Languages</text>
+  <text x="384" y="30" text-anchor="end" font-family="{MONO}" font-size="11" fill="{t["subtle"]}">by contribution</text>
+  <line x1="20" y1="43.5" x2="384" y2="43.5" stroke="{t["divider"]}" stroke-width="1"/>
+  {" ".join(ring_parts)}
+  {" ".join(legend_parts)}
 </svg>
 """
 
@@ -596,50 +759,28 @@ def picture_tag(base: str, hashes: dict[str, str], width: str, alt: str) -> str:
     )
 
 
-def render_readme(m: ProfileMetrics, hashes: dict[str, str]) -> str:
-    orbit = picture_tag("orbit-map", hashes, str(ORBIT_WIDTH), f"{DISPLAY_NAME} upstream orbit map")
-    kpi_line = (
-        f"<strong>{format_kpi(m.merged_prs)}</strong>&nbsp;Merged&nbsp;PRs &nbsp;·&nbsp; "
-        f"<strong>{format_kpi(m.upstream_repos)}</strong>&nbsp;Repositories &nbsp;·&nbsp; "
-        f"<strong>{format_kpi(m.bug_reports)}</strong>&nbsp;Bug&nbsp;reports &nbsp;·&nbsp; "
-        f"<strong>{format_kpi(m.field_notes)}</strong>&nbsp;Field&nbsp;notes"
-    )
-
-    sections = [
-        f"## {DISPLAY_NAME} `@{USERNAME}`",
-        TAGLINE,
-        f"<p>{kpi_line}</p>",
-        f'<p>\n  <a href="{OSS_URL}">{orbit}</a>\n</p>',
-    ]
-
-    if m.footprint:
-        rows = [
-            "| Repository | Upstream | Language |",
-            "| :--- | :--- | :--- |",
-        ]
-        for repo in m.footprint:
-            url = f"https://github.com/{repo.name_with_owner}"
-            contrib = format_contribution(repo)
-            rows.append(f"| [`{repo.short_name}`]({url}) | `{contrib}` | {repo.language} |")
-        sections.append("\n".join(rows))
-
-    if m.languages:
-        chips = " &nbsp;·&nbsp; ".join(
-            f"<code>{esc(name)}&nbsp;{pct}%</code>" for name, pct, _ in m.languages
-        )
-        sections.append(f"<p>{chips}</p>")
-
-    sections.append(
-        f"<p>\n"
+def render_readme(hashes: dict[str, str]) -> str:
+    w = str(CARD_WIDTH)
+    card_id = picture_tag("card-identity", hashes, w, f"{DISPLAY_NAME} identity and upstream metrics")
+    card_orbit = picture_tag("card-orbit", hashes, w, f"{DISPLAY_NAME} upstream orbit map")
+    card_repos = picture_tag("card-repos", hashes, w, f"{DISPLAY_NAME} upstream repositories")
+    card_langs = picture_tag("card-langs", hashes, w, f"{DISPLAY_NAME} upstream languages")
+    return (
+        f'<p align="center">\n'
+        f'  <a href="{BLOG_URL}">{card_id}</a>\n'
+        f'  <a href="{OSS_URL}">{card_orbit}</a>\n'
+        f"  <br>\n"
+        f'  <a href="{MERGED_PRS_URL}">{card_repos}</a>\n'
+        f'  <a href="{OSS_URL}">{card_langs}</a>\n'
+        f"</p>\n\n"
+        f'<p align="center">\n'
         f'  <a href="{MERGED_PRS_URL}">Merged&nbsp;PRs&nbsp;↗</a>\n'
         f"  &nbsp;·&nbsp;\n"
         f'  <a href="{OSS_URL}">OSS&nbsp;archive&nbsp;↗</a>\n'
         f"  &nbsp;·&nbsp;\n"
         f'  <a href="{BLOG_URL}">Journal&nbsp;↗</a>\n'
-        f"</p>"
+        f"</p>\n"
     )
-
-    return "\n\n".join(sections) + "\n"
 
 
 def write_outputs(root: Path, metrics: ProfileMetrics) -> dict[str, str]:
@@ -648,14 +789,17 @@ def write_outputs(root: Path, metrics: ProfileMetrics) -> dict[str, str]:
 
     files: dict[str, str] = {}
     for mode in ("dark", "light"):
-        files[f"orbit-map-{mode}.svg"] = render_orbit_svg(metrics, mode)
+        files[f"card-identity-{mode}.svg"] = render_identity_card(metrics, mode)
+        files[f"card-orbit-{mode}.svg"] = render_orbit_card(metrics, mode)
+        files[f"card-repos-{mode}.svg"] = render_repos_card(metrics, mode)
+        files[f"card-langs-{mode}.svg"] = render_languages_card(metrics, mode)
 
     hashes: dict[str, str] = {}
     for filename, content in files.items():
         (assets_dir / filename).write_text(content, encoding="utf-8")
         hashes[filename] = short_hash(content)
 
-    (root / "README.md").write_text(render_readme(metrics, hashes), encoding="utf-8")
+    (root / "README.md").write_text(render_readme(hashes), encoding="utf-8")
     return hashes
 
 
@@ -689,7 +833,8 @@ def main(argv: list[str] | None = None) -> int:
         f"Generated profile assets for @{USERNAME}: "
         f"prs={metrics.merged_prs} repos={metrics.upstream_repos} "
         f"issues={metrics.bug_reports} notes={metrics.field_notes} "
-        f"orbit_dark={hashes['orbit-map-dark.svg']} orbit_light={hashes['orbit-map-light.svg']}"
+        f"identity={hashes['card-identity-dark.svg']} orbit={hashes['card-orbit-dark.svg']} "
+        f"repos={hashes['card-repos-dark.svg']} langs={hashes['card-langs-dark.svg']}"
     )
     return 0
 

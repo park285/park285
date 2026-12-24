@@ -1,25 +1,12 @@
-## kapu `@park285`
-
-Reproducing edge cases and shipping upstream fixes.
-
-<p><strong>06</strong>&nbsp;Merged&nbsp;PRs &nbsp;·&nbsp; <strong>10</strong>&nbsp;Repositories &nbsp;·&nbsp; <strong>10</strong>&nbsp;Bug&nbsp;reports &nbsp;·&nbsp; <strong>07</strong>&nbsp;Field&nbsp;notes</p>
-
-<p>
-  <a href="https://blog.holoshi.com/oss/"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/orbit-map-dark.svg?v=51f244d5"><source media="(prefers-color-scheme: light)" srcset="./assets/orbit-map-light.svg?v=c264168a"><img src="./assets/orbit-map-dark.svg?v=51f244d5" width="420" alt="kapu upstream orbit map"></picture></a>
+<p align="center">
+  <a href="https://blog.holoshi.com"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/card-identity-dark.svg?v=88df9f40"><source media="(prefers-color-scheme: light)" srcset="./assets/card-identity-light.svg?v=e9973f43"><img src="./assets/card-identity-dark.svg?v=88df9f40" width="404" alt="kapu identity and upstream metrics"></picture></a>
+  <a href="https://blog.holoshi.com/oss/"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/card-orbit-dark.svg?v=03cbdf6a"><source media="(prefers-color-scheme: light)" srcset="./assets/card-orbit-light.svg?v=8d853926"><img src="./assets/card-orbit-dark.svg?v=03cbdf6a" width="404" alt="kapu upstream orbit map"></picture></a>
+  <br>
+  <a href="https://github.com/pulls?q=is%3Apr+author%3Apark285+-user%3Apark285+is%3Amerged"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/card-repos-dark.svg?v=5acd6363"><source media="(prefers-color-scheme: light)" srcset="./assets/card-repos-light.svg?v=14d42ecf"><img src="./assets/card-repos-dark.svg?v=5acd6363" width="404" alt="kapu upstream repositories"></picture></a>
+  <a href="https://blog.holoshi.com/oss/"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/card-langs-dark.svg?v=5ea68ca8"><source media="(prefers-color-scheme: light)" srcset="./assets/card-langs-light.svg?v=cec48947"><img src="./assets/card-langs-dark.svg?v=5ea68ca8" width="404" alt="kapu upstream languages"></picture></a>
 </p>
 
-| Repository | Upstream | Language |
-| :--- | :--- | :--- |
-| [`quinn`](https://github.com/quinn-rs/quinn) | `1 PR · 2 iss` | Rust |
-| [`podman`](https://github.com/podman-container-tools/podman) | `2 PRs` | Go |
-| [`tokio`](https://github.com/tokio-rs/tokio) | `1 PR · 1 iss` | Rust |
-| [`rustls`](https://github.com/rustls/rustls) | `1 PR · 1 iss` | Rust |
-| [`valkey-go`](https://github.com/valkey-io/valkey-go) | `1 PR · 1 iss` | Go |
-| [`golang/go`](https://github.com/golang/go) | `1 iss` | Go |
-
-<p><code>Go&nbsp;44%</code> &nbsp;·&nbsp; <code>Rust&nbsp;44%</code> &nbsp;·&nbsp; <code>Java&nbsp;6%</code> &nbsp;·&nbsp; <code>TypeScript&nbsp;6%</code></p>
-
-<p>
+<p align="center">
   <a href="https://github.com/pulls?q=is%3Apr+author%3Apark285+-user%3Apark285+is%3Amerged">Merged&nbsp;PRs&nbsp;↗</a>
   &nbsp;·&nbsp;
   <a href="https://blog.holoshi.com/oss/">OSS&nbsp;archive&nbsp;↗</a>

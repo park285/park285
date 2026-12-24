@@ -79,27 +79,33 @@ class GenerateProfileTests(unittest.TestCase):
         self.assertLessEqual(len(truncated), 11)
         self.assertTrue(truncated.endswith("…"))
 
-    def test_generated_hybrid_outputs_are_valid_and_deterministic(self) -> None:
+    def test_generated_modular_svgs_are_valid_xml_and_deterministic(self) -> None:
         m = generate.compute_metrics(SAMPLE_SNAPSHOT)
         with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
             h1 = generate.write_outputs(Path(tmp1), m)
             h2 = generate.write_outputs(Path(tmp2), m)
             self.assertEqual(h1, h2)
-            self.assertEqual(sorted(h1.keys()), ["orbit-map-dark.svg", "orbit-map-light.svg"])
+            self.assertEqual(len(h1), 8)
             for name in h1:
                 svg_text = (Path(tmp1) / "assets" / name).read_text(encoding="utf-8")
                 root = ET.fromstring(svg_text)
                 self.assertTrue(root.tag.endswith("svg"))
-                self.assertEqual(root.attrib.get("width"), str(generate.ORBIT_WIDTH))
+                self.assertEqual(root.attrib.get("width"), str(generate.CARD_WIDTH))
                 for ch in svg_text:
                     self.assertFalse(0xAC00 <= ord(ch) <= 0xD7A3)
             readme = (Path(tmp1) / "README.md").read_text(encoding="utf-8")
-            self.assertIn(f"orbit-map-dark.svg?v={h1['orbit-map-dark.svg']}", readme)
-            self.assertIn(f"orbit-map-light.svg?v={h1['orbit-map-light.svg']}", readme)
-            self.assertIn(f'width="{generate.ORBIT_WIDTH}"', readme)
-            self.assertIn("[`quinn`](https://github.com/quinn-rs/quinn)", readme)
-            self.assertIn("[`podman`](https://github.com/podman-container-tools/podman)", readme)
-            self.assertIn("<code>Go&nbsp;44%</code>", readme)
+            for base in ("card-identity", "card-orbit", "card-repos", "card-langs"):
+                self.assertIn(f"{base}-dark.svg?v={h1[f'{base}-dark.svg']}", readme)
+                self.assertIn(f"{base}-light.svg?v={h1[f'{base}-light.svg']}", readme)
+            self.assertIn(f'width="{generate.CARD_WIDTH}"', readme)
+
+    def test_single_language_uses_full_circle_ring(self) -> None:
+        snap = {"prs": [{"nameWithOwner": "tokio-rs/tokio", "language": "Rust"}], "issues": [], "field_notes": 1}
+        m = generate.compute_metrics(snap)
+        svg = generate.render_languages_card(m, "dark")
+        root = ET.fromstring(svg)
+        self.assertTrue(root.tag.endswith("svg"))
+        self.assertIn('r="52.0"', svg)
 
     def test_graphql_search_excludes_private_and_own_repos(self) -> None:
         payload = {
@@ -146,10 +152,14 @@ class GenerateProfileTests(unittest.TestCase):
 
     def test_empty_snapshot_does_not_crash(self) -> None:
         m = generate.compute_metrics({"prs": [], "issues": [], "field_notes": 0})
-        ET.fromstring(generate.render_orbit_svg(m, "dark"))
-        ET.fromstring(generate.render_orbit_svg(m, "light"))
-        readme = generate.render_readme(m, {"orbit-map-dark.svg": "aaaaaaaa", "orbit-map-light.svg": "bbbbbbbb"})
-        self.assertNotIn("| Repository |", readme)
+        for fn in (
+            generate.render_identity_card,
+            generate.render_orbit_card,
+            generate.render_repos_card,
+            generate.render_languages_card,
+        ):
+            ET.fromstring(fn(m, "dark"))
+            ET.fromstring(fn(m, "light"))
 
 
 if __name__ == "__main__":
