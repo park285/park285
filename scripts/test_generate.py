@@ -1,0 +1,156 @@
+import io
+import json
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest import mock
+
+import generate
+
+
+SAMPLE_SNAPSHOT = {
+    "prs": [
+        {"nameWithOwner": "podman-container-tools/podman", "language": "Go", "stars": 25000},
+        {"nameWithOwner": "podman-container-tools/podman", "language": "Go", "stars": 25000},
+        {"nameWithOwner": "tokio-rs/tokio", "language": "Rust", "stars": 28000},
+        {"nameWithOwner": "quinn-rs/quinn", "language": "Rust", "stars": 4500},
+        {"nameWithOwner": "valkey-io/valkey-go", "language": "Go", "stars": 500},
+        {"nameWithOwner": "rustls/rustls", "language": "Rust", "stars": 7000},
+    ],
+    "issues": [
+        {"nameWithOwner": "tokio-rs/tokio", "language": "Rust", "stars": 28000},
+        {"nameWithOwner": "quinn-rs/quinn", "language": "Rust", "stars": 4500},
+        {"nameWithOwner": "quinn-rs/quinn", "language": "Rust", "stars": 4500},
+        {"nameWithOwner": "golang/go", "language": "Go", "stars": 130000},
+        {"nameWithOwner": "jackc/pgx", "language": "Go", "stars": 12000},
+        {"nameWithOwner": "valkey-io/valkey-go", "language": "Go", "stars": 500},
+        {"nameWithOwner": "firebase/firebase-android-sdk", "language": "Java", "stars": 2400},
+        {"nameWithOwner": "rustls/rustls", "language": "Rust", "stars": 7000},
+        {"nameWithOwner": "FxEmbed/FxEmbed", "language": "TypeScript", "stars": 3000},
+        {"nameWithOwner": "googleapis/go-genai", "language": "Go", "stars": 1000},
+    ],
+    "field_notes": 7,
+}
+
+
+class GenerateProfileTests(unittest.TestCase):
+    def test_metrics_aggregation_and_rounding(self) -> None:
+        m = generate.compute_metrics(SAMPLE_SNAPSHOT)
+        self.assertEqual(m.merged_prs, 6)
+        self.assertEqual(m.upstream_repos, 10)
+        self.assertEqual(m.bug_reports, 10)
+        self.assertEqual(m.field_notes, 7)
+        self.assertEqual(
+            [r.short_name for r in m.footprint],
+            ["quinn", "podman", "tokio", "rustls", "valkey-go", "golang/go"],
+        )
+        self.assertEqual(sum(pct for _, pct, _ in m.languages), 100)
+        self.assertEqual(
+            [(name, pct) for name, pct, _ in m.languages],
+            [("Go", 44), ("Rust", 44), ("Java", 6), ("TypeScript", 6)],
+        )
+        self.assertEqual(len(m.orbit), 8)
+        self.assertEqual(m.orbit[0].short_name, "podman")
+        self.assertEqual(m.orbit[5].short_name, "golang/go")
+        self.assertEqual(m.orbit[6].short_name, "pgx")
+
+    def test_many_languages_collapse_to_top3_plus_other(self) -> None:
+        snap = {
+            "prs": [
+                {"nameWithOwner": "a/r1", "language": "Rust"},
+                {"nameWithOwner": "a/r2", "language": "Go"},
+                {"nameWithOwner": "a/r3", "language": "Python"},
+                {"nameWithOwner": "a/r4", "language": "Java"},
+                {"nameWithOwner": "a/r5", "language": "TypeScript"},
+            ],
+            "issues": [],
+            "field_notes": 1,
+        }
+        m = generate.compute_metrics(snap)
+        self.assertEqual(len(m.languages), 4)
+        self.assertEqual(m.languages[-1][0], "Other")
+        self.assertEqual(sum(pct for _, pct, _ in m.languages), 100)
+
+    def test_short_repo_name_handles_short_and_long(self) -> None:
+        self.assertEqual(generate.short_repo_name("golang/go"), "golang/go")
+        self.assertEqual(generate.short_repo_name("podman-container-tools/podman"), "podman")
+        truncated = generate.short_repo_name("firebase/firebase-android-sdk", max_len=11)
+        self.assertLessEqual(len(truncated), 11)
+        self.assertTrue(truncated.endswith("…"))
+
+    def test_generated_hybrid_outputs_are_valid_and_deterministic(self) -> None:
+        m = generate.compute_metrics(SAMPLE_SNAPSHOT)
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            h1 = generate.write_outputs(Path(tmp1), m)
+            h2 = generate.write_outputs(Path(tmp2), m)
+            self.assertEqual(h1, h2)
+            self.assertEqual(sorted(h1.keys()), ["orbit-map-dark.svg", "orbit-map-light.svg"])
+            for name in h1:
+                svg_text = (Path(tmp1) / "assets" / name).read_text(encoding="utf-8")
+                root = ET.fromstring(svg_text)
+                self.assertTrue(root.tag.endswith("svg"))
+                self.assertEqual(root.attrib.get("width"), str(generate.ORBIT_WIDTH))
+                for ch in svg_text:
+                    self.assertFalse(0xAC00 <= ord(ch) <= 0xD7A3)
+            readme = (Path(tmp1) / "README.md").read_text(encoding="utf-8")
+            self.assertIn(f"orbit-map-dark.svg?v={h1['orbit-map-dark.svg']}", readme)
+            self.assertIn(f"orbit-map-light.svg?v={h1['orbit-map-light.svg']}", readme)
+            self.assertIn(f'width="{generate.ORBIT_WIDTH}"', readme)
+            self.assertIn("[`quinn`](https://github.com/quinn-rs/quinn)", readme)
+            self.assertIn("[`podman`](https://github.com/podman-container-tools/podman)", readme)
+            self.assertIn("<code>Go&nbsp;44%</code>", readme)
+
+    def test_graphql_search_excludes_private_and_own_repos(self) -> None:
+        payload = {
+            "data": {
+                "search": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                    "nodes": [
+                        {
+                            "repository": {
+                                "nameWithOwner": "acme/private-internal",
+                                "isPrivate": True,
+                                "stargazerCount": 999,
+                                "primaryLanguage": {"name": "Rust"},
+                            }
+                        },
+                        {
+                            "repository": {
+                                "nameWithOwner": f"{generate.USERNAME}/own-repo",
+                                "isPrivate": False,
+                                "stargazerCount": 50,
+                                "primaryLanguage": {"name": "Rust"},
+                            }
+                        },
+                        {
+                            "repository": {
+                                "nameWithOwner": "tokio-rs/tokio",
+                                "isPrivate": False,
+                                "stargazerCount": 28000,
+                                "primaryLanguage": {"name": "Rust"},
+                            }
+                        },
+                    ],
+                }
+            }
+        }
+        fake_resp = mock.MagicMock()
+        fake_resp.__enter__.return_value = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp):
+            repos = generate.graphql_search_repos("is:pr", "dummy-token")
+        self.assertEqual(
+            repos,
+            [{"nameWithOwner": "tokio-rs/tokio", "language": "Rust", "stars": 28000}],
+        )
+
+    def test_empty_snapshot_does_not_crash(self) -> None:
+        m = generate.compute_metrics({"prs": [], "issues": [], "field_notes": 0})
+        ET.fromstring(generate.render_orbit_svg(m, "dark"))
+        ET.fromstring(generate.render_orbit_svg(m, "light"))
+        readme = generate.render_readme(m, {"orbit-map-dark.svg": "aaaaaaaa", "orbit-map-light.svg": "bbbbbbbb"})
+        self.assertNotIn("| Repository |", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()
