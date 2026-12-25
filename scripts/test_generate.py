@@ -192,91 +192,101 @@ class GenerateProfileTests(unittest.TestCase):
             resting = [el.text or "" for el in root.iter("tspan") if float(el.attrib["y"]) == 147]
             self.assertEqual("".join(resting), generate.format_kpi(value))
 
-    def test_full_orbit_stays_drawn_while_its_tilt_changes_every_lap(self) -> None:
-        lap = generate.COMET_LAP_STEPS
-        laps = len(generate.COMET_TILTS)
-        rests = [generate.comet_tilt(k * lap) for k in range(laps + 1)]
-        self.assertGreaterEqual(laps, 3)
-        self.assertEqual(rests[-1] - rests[0], 360)
-        for k in range(laps):
-            self.assertGreater(rests[k + 1] - rests[k], 45)
-            self.assertAlmostEqual(rests[k] % 180, generate.COMET_TILTS[k] % 180)
-            self.assertEqual(generate.comet_tilt(k * lap + generate.COMET_SWING_STEPS[0]), rests[k])
-            self.assertEqual(generate.comet_tilt(k * lap + generate.COMET_SWING_STEPS[1]), rests[k + 1])
-
+    def test_comet_boards_another_full_size_orbit_every_lap(self) -> None:
         m = generate.compute_metrics(SAMPLE_SNAPSHOT)
         root = ET.fromstring(generate.render_orbit_card(m, "dark"))
         ns = "{http://www.w3.org/2000/svg}"
+        tilts = generate.COMET_TILTS
+        lap, switch = generate.COMET_LAP_STEPS, generate.COMET_SWITCH_STEP
+        self.assertGreaterEqual(len(tilts), 3)
+        for k, tilt in enumerate(tilts):
+            self.assertGreater(abs(math.remainder(tilts[(k + 1) % len(tilts)] - tilt, 180)), 45)
+            self.assertEqual(generate.comet_tilt(k * lap + switch - 1), tilt)
+            self.assertEqual(generate.comet_tilt(k * lap + switch), tilts[(k + 1) % len(tilts)])
+
         reach, minor = generate.COMET_REACH, generate.COMET_MINOR
         shapes = {p.get("id"): p for p in root.iter(f"{ns}path") if p.get("id")}
-
-        def frames(name: str) -> list[list[float]]:
-            values = shapes[name][0].attrib["values"].split(";")
-            self.assertEqual(shapes[name].attrib["d"], values[0])
-            self.assertEqual(values[0], values[-1])
-            return [[float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", v)] for v in values]
-
-        widths = []
-        for front, back in zip(frames("orbitFront"), frames("orbitBack"), strict=True):
-            r = front[2]
-            widths.append(r)
-            self.assertEqual(front, [-r, 0, r, minor, 0, 0, 0, r, 0])
-            self.assertEqual(back, [r, 0, r, minor, 0, 0, 0, -r, 0])
-        self.assertEqual((max(widths), min(widths)), (reach, generate.COMET_TIGHT_REACH))
+        for name, side in (("orbitFront", 1), ("orbitBack", -1)):
+            self.assertEqual(len(shapes[name]), 0)
+            numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", shapes[name].attrib["d"])]
+            for got, want in zip(numbers, [-side * reach, 0, reach, minor, 0, 0, 0, side * reach, 0], strict=True):
+                self.assertAlmostEqual(got, want)
 
         parents = {child: parent for parent in root.iter() for child in parent}
-        rails = [el for el in root.iter(f"{ns}use") if el.get("stroke") == "url(#orbitDepth)"]
-        self.assertEqual(sorted(r.attrib["href"] for r in rails), ["#orbitBack", "#orbitFront", "#stillBack", "#stillFront"])
-        spins = []
+        rails = [
+            parents[el] for el in root.iter(f"{ns}use")
+            if el.get("stroke") == "url(#orbitDepth)" and parents[el].find(f"{ns}animate") is not None
+        ]
+        self.assertEqual(
+            sorted(rail.attrib["transform"] for rail in rails),
+            sorted(f"rotate({tilt:g})" for tilt in tilts for _ in range(2)),
+        )
+        cycle = generate.ORBIT_PERIOD * len(tilts)
+        fades = []
         for rail in rails:
-            self.assertEqual(len(rail), 0)
-            self.assertIsNone(parents[rail].find(f"{ns}animate"))
-            spin = parents[rail].find(f"{ns}animateTransform")
-            if spin is not None:
-                spins.append(spin.attrib)
-        self.assertEqual(len(spins), 2)
-        self.assertEqual(spins[0], spins[1])
+            self.assertIsNone(rail.find(f"{ns}animateTransform"))
+            fade = rail[0].attrib
+            values = [float(v) for v in fade["values"].split(";")]
+            times = [float(v) * cycle for v in fade["keyTimes"].split(";")]
+            fades.append((float(fade["begin"][:-1]), times, values))
+        ticks = int(cycle * 10)
+        crossfading = 0
+        for tick in range(ticks):
+            shown = []
+            for begin, times, values in fades:
+                at = (tick / 10 - begin) % cycle
+                i = max(n for n, v in enumerate(times[:-1]) if v <= at)
+                share = (at - times[i]) / (times[i + 1] - times[i])
+                shown.append(values[i] + (values[i + 1] - values[i]) * share)
+            self.assertAlmostEqual(max(shown), 1, places=3)
+            self.assertLessEqual(sum(v > 0.001 for v in shown), 4)
+            crossfading += sum(v > 0.001 for v in shown) > 2
+        self.assertLess(crossfading / ticks, 0.3)
+
         flare = generate.THEMES["dark"]["flare"]
         nuclei = [el.attrib["href"] for el in root.iter(f"{ns}use") if el.get("stroke") == flare]
-        self.assertEqual(sorted(nuclei), ["#headBack", "#headFront", "#stillFront"])
+        self.assertEqual(sorted(nuclei), ["#headBack", "#headFront", "#orbitFront"])
 
-    def test_comet_moves_without_a_jump_or_a_kink(self) -> None:
-        for i in range(generate.COMET_LAP_STEPS * len(generate.COMET_TILTS)):
+    def test_comet_only_jumps_while_hidden_behind_the_core(self) -> None:
+        lap, switch = generate.COMET_LAP_STEPS, generate.COMET_SWITCH_STEP
+        for i in range(lap * len(generate.COMET_TILTS)):
             before, here, after = (generate.comet_at(i + d) for d in (-1, 0, 1))
-            self.assertLess(math.dist((here.x, here.y), (after.x, after.y)), 1.5)
+            if i % lap in (switch - 1, switch):
+                self.assertLess(math.hypot(here.x, here.y) + 2.4, 21)
+                continue
+            self.assertLess(math.dist((here.x, here.y), (after.x, after.y)), 1)
             incoming = math.atan2(here.y - before.y, here.x - before.x)
             outgoing = math.atan2(after.y - here.y, after.x - here.x)
-            self.assertLess(abs(math.remainder(outgoing - incoming, math.tau)), math.radians(5))
+            self.assertLess(abs(math.remainder(outgoing - incoming, math.tau)), math.radians(4))
 
     def test_comet_dashes_cover_the_whole_orbit(self) -> None:
         m = generate.compute_metrics(SAMPLE_SNAPSHOT)
         root = ET.fromstring(generate.render_orbit_card(m, "dark"))
         dashes = [el for el in root.iter() if el.get("attributeName") == "stroke-dashoffset"]
         lap, half = generate.COMET_LAP_STEPS, generate.COMET_LAP_STEPS // 2
-        handoff = generate.COMET_HANDOFF_STEP
+        handoff, switch = generate.COMET_HANDOFF_STEP, generate.COMET_SWITCH_STEP
+        # (시작, 끝, 꼬리 길이, 다음 궤도의 기울기로 바뀌는 시점)
         expected = [
-            (half, lap, generate.COMET_TAIL),
-            (handoff, lap, 0),
-            (0, half, generate.COMET_TAIL),
-            (0, handoff, 0),
+            (half, switch, generate.COMET_TAIL, lap),
+            (switch, lap, generate.COMET_TAIL, switch + lap),
+            (handoff, lap, 0, switch + lap),
+            (0, half, generate.COMET_TAIL, switch),
+            (0, handoff, 0, switch),
         ]
-        for dash, (begin, end, trail) in zip(dashes, expected, strict=True):
+        for dash, (begin, end, trail, turn) in zip(dashes, expected, strict=True):
             offsets = [float(v) for v in dash.attrib["values"].split(";")]
             times = [float(v) for v in dash.attrib["keyTimes"].split(";")]
-            reach = generate.comet_reach(begin)
-            length = generate.orbit_length(reach, end) - generate.orbit_length(reach, begin)
-            self.assertAlmostEqual(offsets[0], -length, delta=0.01)
+            self.assertAlmostEqual(offsets[0], generate.orbit_length(begin) - generate.orbit_length(end), delta=0.01)
             self.assertGreater(offsets[-1], trail)
-            self.assertLessEqual(offsets[-3], trail)
+            self.assertEqual(offsets, sorted(offsets))
             self.assertEqual(times, sorted(times))
             self.assertEqual((times[0], times[-1], len(times)), (0, 1, len(offsets)))
+            self.assertLessEqual(begin + times[-2] * lap, turn + 0.01)
 
     def test_comet_head_is_never_cut_by_its_tail_the_core_or_the_card(self) -> None:
         glow = 9.0
-        step = generate.COMET_HANDOFF_STEP
-        reach = generate.comet_reach(step)
-        handoff = generate.orbit_point(reach, step)
-        front = [generate.orbit_point(reach, i) for i in range(generate.COMET_LAP_STEPS // 2)]
+        handoff = generate.orbit_point(generate.COMET_HANDOFF_STEP)
+        front = [generate.orbit_point(i) for i in range(generate.COMET_LAP_STEPS // 2)]
         self.assertGreater(min(math.dist(p, handoff) for p in front), glow)
         self.assertGreater(math.hypot(*handoff), 26 + glow)
         for i in range(generate.COMET_LAP_STEPS * len(generate.COMET_TILTS)):
@@ -312,18 +322,17 @@ class GenerateProfileTests(unittest.TestCase):
             for got, want in zip(peaks, passes, strict=True):
                 self.assertAlmostEqual(got, want % cycle, delta=0.01)
 
-    def test_orbit_never_crosses_a_label_or_a_node_even_while_turning(self) -> None:
+    def test_orbits_never_cross_a_label_or_a_node(self) -> None:
         longest = 11 * 7.3
         slots = []
         for idx, (r, deg, anchor) in enumerate(generate.ORBIT_SLOTS):
             x, y = r * math.cos(math.radians(deg)), r * math.sin(math.radians(deg))
             left = x + 11.5 if anchor == "start" else x - 11.5 - longest
             slots.append((x, y, 8.4 if idx == 0 else 6.5, left, y + 4.2 - 9.2, y + 4.2 + 2.6))
-        for step in range(0, generate.COMET_LAP_STEPS * len(generate.COMET_TILTS), 10):
-            a = math.radians(generate.comet_tilt(step))
-            reach = generate.comet_reach(step)
-            for i in range(0, generate.COMET_LAP_STEPS, 6):
-                lx, ly = generate.orbit_point(reach, i)
+        for tilt in generate.COMET_TILTS:
+            a = math.radians(tilt)
+            for i in range(generate.COMET_LAP_STEPS):
+                lx, ly = generate.orbit_point(i)
                 px, py = lx * math.cos(a) - ly * math.sin(a), lx * math.sin(a) + ly * math.cos(a)
                 for x, y, halo, left, top, bottom in slots:
                     self.assertGreater(math.dist((px, py), (x, y)), halo + 2)

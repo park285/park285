@@ -221,17 +221,16 @@ class CometPoint:
 
 
 COMET_REACH = 98.0
-COMET_TIGHT_REACH = 37.0
 COMET_MINOR = 16.0
 COMET_TAIL = 90.0
 COMET_LAP_STEPS = 720
 COMET_SAMPLE_STEPS = 10
 COMET_START_STEP = 290
-COMET_TIGHTEN_STEPS = (370, 490)
-COMET_SWING_STEPS = (480, 600)
-COMET_WIDEN_STEPS = (590, 710)
 COMET_HANDOFF_STEP = 440
-COMET_TILTS = [-12.0, 84.0, 12.0, 96.0]
+COMET_SWITCH_STEP = 540
+COMET_TILTS = [-12.0, 84.0, 192.0, 276.0]
+RAIL_APPEAR_STEPS = 80
+RAIL_VANISH_STEPS = 110
 PULSE_RISE = 0.3
 PULSE_FALL = 1.6
 
@@ -524,56 +523,42 @@ def odometer(uid: str, value: int, x: float, y: float, size: float, advance: flo
     )
 
 
-def eased(step: float, span: tuple[int, int]) -> float:
-    w = min(1.0, max(0.0, (step - span[0]) / (span[1] - span[0])))
-    return w**3 * (w * (6 * w - 15) + 10)
-
-
-def comet_reach(step: int) -> float:
-    # 타원은 코어 쪽으로 좁혀진 동안에만 기울기를 바꾼다. 넓은 채로 돌면 저장소 이름과 점을 쓸고 지나간다.
-    i = step % COMET_LAP_STEPS
-    tight = eased(i, COMET_TIGHTEN_STEPS) - eased(i, COMET_WIDEN_STEPS)
-    return COMET_REACH - (COMET_REACH - COMET_TIGHT_REACH) * tight
+def comet_time(step: int) -> float:
+    return ORBIT_PERIOD * step / COMET_LAP_STEPS
 
 
 def comet_tilt(step: int) -> float:
-    laps, i = divmod(step, COMET_LAP_STEPS)
-    turns = [(b - a) % 180 for a, b in zip(COMET_TILTS, [*COMET_TILTS[1:], COMET_TILTS[0]])]
-    full, k = divmod(laps, len(turns))
-    return COMET_TILTS[0] + full * sum(turns) + sum(turns[:k]) + turns[k] * eased(i, COMET_SWING_STEPS)
+    # 혜성은 코어 뒤에 가려진 순간(COMET_SWITCH_STEP)에 다음 궤도로 옮겨 탄다. 궤도 자체는 움직이지 않는다.
+    lap = (step - COMET_SWITCH_STEP) // COMET_LAP_STEPS + 1
+    return COMET_TILTS[lap % len(COMET_TILTS)]
 
 
-def orbit_point(reach: float, step: int) -> tuple[float, float]:
+def orbit_point(step: int) -> tuple[float, float]:
     swing = math.tau * step / COMET_LAP_STEPS
-    return reach * math.cos(swing), COMET_MINOR * math.sin(swing)
+    return COMET_REACH * math.cos(swing), COMET_MINOR * math.sin(swing)
 
 
 @cache
-def orbit_lengths(reach: float) -> list[float]:
+def orbit_lengths() -> list[float]:
     lengths = [0.0]
     for step in range(COMET_LAP_STEPS):
-        lengths.append(lengths[-1] + math.dist(orbit_point(reach, step), orbit_point(reach, step + 1)))
+        lengths.append(lengths[-1] + math.dist(orbit_point(step), orbit_point(step + 1)))
     return lengths
 
 
-def orbit_length(reach: float, step: int) -> float:
+def orbit_length(step: int) -> float:
     laps, i = divmod(step, COMET_LAP_STEPS)
-    lengths = orbit_lengths(reach)
-    return laps * lengths[-1] + lengths[i]
+    return laps * orbit_lengths()[-1] + orbit_lengths()[i]
 
 
 def comet_at(step: int) -> CometPoint:
     a = math.radians(comet_tilt(step))
-    x, y = orbit_point(comet_reach(step), step)
-    return CometPoint(
-        ORBIT_PERIOD * step / COMET_LAP_STEPS,
-        x * math.cos(a) - y * math.sin(a),
-        x * math.sin(a) + y * math.cos(a),
-    )
+    x, y = orbit_point(step)
+    return CometPoint(comet_time(step), x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a))
 
 
 def comet_timing(time: float, period: float) -> str:
-    begin = (time - comet_at(COMET_START_STEP).time) % period - period
+    begin = (time - comet_time(COMET_START_STEP)) % period - period
     return f'dur="{period:g}s" begin="{begin:.3f}s" repeatCount="indefinite"'
 
 
@@ -611,49 +596,29 @@ def comet_shapes() -> str:
     # 머리는 타원 끝을 충분히 지난 뒤에 뒤쪽 층으로 옮긴다. 끝에서 바로 옮기면 앞쪽 꼬리가 머리를 반쯤 덮는다.
     half, lap = COMET_LAP_STEPS // 2, COMET_LAP_STEPS
 
-    def arc(reach: float, begin: int, end: int) -> str:
-        (x0, y0), (x1, y1) = orbit_point(reach, end), orbit_point(reach, begin)
-        return (
-            f"M{x0:.2f} {y0:.2f}A{reach:.2f} {COMET_MINOR:g} 0 {int(end - begin > half)} 0 {x1:.2f} {y1:.2f}"
-        )
+    def arc(name: str, begin: int, end: int) -> str:
+        (x0, y0), (x1, y1) = orbit_point(end), orbit_point(begin)
+        size = f"{COMET_REACH:g} {COMET_MINOR:g} 0 {int(end - begin > half)} 0"
+        return f'<path id="{name}" d="M{x0:.2f} {y0:.2f}A{size} {x1:.2f} {y1:.2f}"/>'
 
-    moves = [
-        0,
-        *range(COMET_TIGHTEN_STEPS[0], COMET_TIGHTEN_STEPS[1] + 1, COMET_SAMPLE_STEPS),
-        *range(COMET_WIDEN_STEPS[0], COMET_WIDEN_STEPS[1] + 1, COMET_SAMPLE_STEPS),
-        lap,
-    ]
-    keys = key_times([comet_at(i).time for i in moves], ORBIT_PERIOD)
-    still = "".join(
-        f'<path id="still{side}" d="{arc(COMET_REACH, begin, end)}"/>'
-        for side, begin, end in (("Front", 0, half), ("Back", half, lap))
+    return (
+        arc("orbitFront", 0, half)
+        + arc("orbitBack", half, lap)
+        + arc("tailIn", half, COMET_SWITCH_STEP)
+        + arc("tailOut", COMET_SWITCH_STEP, lap)
+        + arc("headFront", 0, COMET_HANDOFF_STEP)
+        + arc("headBack", COMET_HANDOFF_STEP, lap)
     )
-    moving = []
-    for name, begin, end in (
-        ("orbitFront", 0, half),
-        ("orbitBack", half, lap),
-        ("headFront", 0, COMET_HANDOFF_STEP),
-        ("headBack", COMET_HANDOFF_STEP, lap),
-    ):
-        moving.append(
-            f'<path id="{name}" d="{arc(COMET_REACH, begin, end)}"><animate attributeName="d" '
-            f'values="{";".join(arc(comet_reach(i), begin, end) for i in moves)}" keyTimes="{keys}" '
-            f"{comet_timing(0.0, ORBIT_PERIOD)}/></path>"
-        )
-    return f'{still}<g class="motion-only">{"".join(moving)}</g>'
 
 
 def comet_run(begin: int, end: int, trail: float, body: str) -> str:
     # 경로 하나를 begin에서 end까지 달리고, trail만큼 더 빠져나간 뒤 숨는다.
-    moments: list[float] = []
-    offsets: list[float] = []
-    step = begin
-    while not offsets or offsets[-1] <= trail:
-        reach = comet_reach(step)
-        moments.append(comet_at(step).time - comet_at(begin).time)
-        offsets.append(orbit_length(reach, step) - orbit_length(reach, end))
-        step += COMET_SAMPLE_STEPS
-    timing = comet_timing(comet_at(begin).time, ORBIT_PERIOD)
+    steps = [begin]
+    while orbit_length(steps[-1]) - orbit_length(end) <= trail:
+        steps.append(steps[-1] + COMET_SAMPLE_STEPS)
+    offsets = [orbit_length(step) - orbit_length(end) for step in steps]
+    moments = [comet_time(step - begin) for step in steps]
+    timing = comet_timing(comet_time(begin), ORBIT_PERIOD)
     return (
         f'<g stroke-dashoffset="{offsets[0]:.2f}"><animate attributeName="stroke-dashoffset" '
         f'values="{";".join(f"{o:.2f}" for o in [*offsets, offsets[-1]])}" '
@@ -663,36 +628,70 @@ def comet_run(begin: int, end: int, trail: float, body: str) -> str:
     )
 
 
-def comet_layer(t: dict[str, str], side: str) -> str:
-    # 타원의 뒤쪽 절반은 코어 아래에, 앞쪽 절반은 코어 위에 그린다. 궤도 선과 혜성은 한 그룹으로 함께 돈다.
-    lap, half = COMET_LAP_STEPS, COMET_LAP_STEPS // 2
+def comet_rails(side: str) -> str:
+    # 다음 궤도가 다 나타난 뒤에야 지나온 궤도가 사라지므로, 온전한 궤도가 항상 하나 이상 보인다.
     cycle = ORBIT_PERIOD * len(COMET_TILTS)
-    begin, end = COMET_SWING_STEPS
-    swings = [k * lap + step for k in range(len(COMET_TILTS)) for step in range(begin, end + 1, COMET_SAMPLE_STEPS)]
-    tilts = [0, *swings, lap * len(COMET_TILTS)]
+    appear, vanish = comet_time(RAIL_APPEAR_STEPS), comet_time(RAIL_VANISH_STEPS)
+    keys = key_times([0.0, appear, appear + ORBIT_PERIOD, appear + ORBIT_PERIOD + vanish, cycle], cycle)
+    rails = []
+    for k, tilt in enumerate(COMET_TILTS):
+        boarding = COMET_SWITCH_STEP + (k - 1) * COMET_LAP_STEPS
+        rails.append(
+            f'<g transform="rotate({tilt:g})" opacity="{int(k == 0)}"><animate attributeName="opacity" values="0;1;1;0;0" '
+            f'keyTimes="{keys}" {comet_timing(comet_time(boarding - RAIL_APPEAR_STEPS), cycle)}/>'
+            f'<use href="#orbit{side}" stroke="url(#orbitDepth)" stroke-width="1.2"/></g>'
+        )
+    return "".join(rails)
 
-    tail_span = (0, half) if side == "Front" else (half, lap)
-    head_span = (0, COMET_HANDOFF_STEP) if side == "Front" else (COMET_HANDOFF_STEP, lap)
+
+def comet_ride(switch: int, body: str) -> str:
+    # 안에 든 조각이 가려지거나 숨은 순간(switch)에 다음 궤도의 기울기로 한 번에 바꾼다.
+    cycle = ORBIT_PERIOD * len(COMET_TILTS)
+    keys = key_times([ORBIT_PERIOD * k for k in range(len(COMET_TILTS))], cycle)
     return (
-        f'<g><animateTransform attributeName="transform" type="rotate" '
-        f'values="{";".join(f"{comet_tilt(i):.2f}" for i in tilts)}" '
-        f'keyTimes="{key_times([comet_at(i).time for i in tilts], cycle)}" {comet_timing(0.0, cycle)}/>'
-        f'<use href="#orbit{side}" stroke="url(#orbitDepth)" stroke-width="1.2"/>'
+        f'<g transform="rotate({COMET_TILTS[0]:g})"><animateTransform attributeName="transform" type="rotate" '
+        f'calcMode="discrete" values="{";".join(f"{tilt:g}" for tilt in COMET_TILTS)}" keyTimes="{keys}" '
+        f"{comet_timing(comet_time(switch), cycle)}/>"
         f'<g><animate attributeName="opacity" values="0.88;1;0.76;0.88" keyTimes="0;0.25;0.75;1" '
-        f"{comet_timing(0.0, ORBIT_PERIOD)}/>"
-        f'{comet_run(*tail_span, COMET_TAIL, comet_tail(f"orbit{side}", t["accent"], COMET_TAIL, 999))}'
-        f'{comet_run(*head_span, 0.0, comet_head(f"head{side}", t))}</g></g>'
+        f"{comet_timing(0.0, ORBIT_PERIOD)}/>{body}</g></g>"
+    )
+
+
+def comet_layer(t: dict[str, str], side: str) -> str:
+    # 타원의 뒤쪽 절반은 코어 아래에, 앞쪽 절반은 코어 위에 그린다.
+    lap, half = COMET_LAP_STEPS, COMET_LAP_STEPS // 2
+
+    def tail(shape: str, begin: int, end: int) -> str:
+        return comet_run(begin, end, COMET_TAIL, comet_tail(shape, t["accent"], COMET_TAIL, 999))
+
+    boarding = COMET_SWITCH_STEP - lap
+    if side == "Front":
+        head = comet_run(0, COMET_HANDOFF_STEP, 0.0, comet_head("headFront", t))
+        return comet_rails(side) + comet_ride(boarding, tail("orbitFront", 0, half) + head)
+
+    # 코어 밖으로 번지는 빛이 궤도를 바꾸는 순간에 튀지 않도록, 가려진 동안 머리를 어둡게 한다.
+    dim = comet_time(15)
+    head = (
+        f'<g><animate attributeName="opacity" values="0;1;1;0" '
+        f'keyTimes="{key_times([0.0, dim, ORBIT_PERIOD - dim, ORBIT_PERIOD], ORBIT_PERIOD)}" '
+        f"{comet_timing(comet_time(COMET_SWITCH_STEP), ORBIT_PERIOD)}/>"
+        f'{comet_run(COMET_HANDOFF_STEP, lap, 0.0, comet_head("headBack", t))}</g>'
+    )
+    return (
+        comet_rails(side)
+        + comet_ride(0, tail("tailIn", half, COMET_SWITCH_STEP))
+        + comet_ride(boarding, tail("tailOut", COMET_SWITCH_STEP, lap) + head)
     )
 
 
 def comet_still(t: dict[str, str], side: str) -> str:
-    rail = f'<use href="#still{side}" stroke="url(#orbitDepth)" stroke-width="1.2"/>'
+    rail = f'<use href="#orbit{side}" stroke="url(#orbitDepth)" stroke-width="1.2"/>'
     comet = ""
     if side == "Front":
-        offset = orbit_length(COMET_REACH, COMET_LAP_STEPS // 6) - orbit_length(COMET_REACH, COMET_LAP_STEPS // 2)
+        offset = orbit_length(COMET_LAP_STEPS // 6) - orbit_length(COMET_LAP_STEPS // 2)
         comet = (
             f'<g stroke-dashoffset="{offset:.2f}">'
-            f'{comet_tail("stillFront", t["accent"], COMET_TAIL, 999)}{comet_head("stillFront", t)}</g>'
+            f'{comet_tail("orbitFront", t["accent"], COMET_TAIL, 999)}{comet_head("orbitFront", t)}</g>'
         )
     return f'<g transform="rotate({COMET_TILTS[0]:g})">{rail}{comet}</g>'
 
