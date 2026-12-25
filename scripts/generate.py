@@ -51,6 +51,7 @@ THEMES: dict[str, dict[str, str]] = {
         "accent": "#525ac7",
         "accent_soft": "#6f77d8",
         "accent_hi": "#a8aeff",
+        "flare": "#343ba6",
         "gold_fill": "#c99b1e",
         "lang_1": "#525ac7",
         "lang_2": "#30353e",
@@ -74,6 +75,7 @@ THEMES: dict[str, dict[str, str]] = {
         "accent": "#858eff",
         "accent_soft": "#767ee6",
         "accent_hi": "#cdd1ff",
+        "flare": "#cdd1ff",
         "gold_fill": "#dec066",
         "lang_1": "#858eff",
         "lang_2": "#a3acb8",
@@ -82,6 +84,8 @@ THEMES: dict[str, dict[str, str]] = {
         "issue_bar": "#5b6572",
     },
 }
+
+ORBIT_PERIOD = 16.0
 
 ORBIT_SLOTS: list[tuple[float, int, str]] = [
     (48.0, -50, "start"),
@@ -111,23 +115,54 @@ ANIM_CSS = """
       0%, 100% { opacity: 1; }
       50%      { opacity: 0.42; }
     }
+    @keyframes glint {
+      0%        { transform: translateX(-150px); }
+      30%, 100% { transform: translateX(420px); }
+    }
+    @keyframes dotPing {
+      0%        { opacity: 0.55; transform: scale(1); }
+      32%, 100% { opacity: 0; transform: scale(3.4); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.3); }
+    }
+    @keyframes growX {
+      from { transform: scaleX(0); }
+    }
+    @keyframes rollUp {
+      from { transform: translateY(var(--roll)); }
+    }
+    @keyframes drawRing {
+      from { stroke-dasharray: 0 100; }
+      to   { stroke-dasharray: 100 0; }
+    }
     .orbit-inner-track {
       animation: orbitDrift 32s linear infinite;
     }
-    .core-ring {
+    .core-ring, .pop-in, .dot-ping {
       transform-box: fill-box;
       transform-origin: center;
-      animation: coreSpin 48s linear infinite;
     }
+    .core-ring { animation: coreSpin 48s linear infinite; }
+    .star-shimmer { animation: starShimmer 6.2s ease-in-out infinite; }
+    .ant-dot { animation: antBreathe 5.2s ease-in-out infinite; }
+    .glint { animation: glint 9s cubic-bezier(0.45, 0, 0.55, 1) 2s infinite backwards; }
+    .dot-ping { animation: dotPing 6.2s ease-out 2s infinite backwards; }
+    .fade-in { animation: fadeIn 0.6s ease-out calc(var(--i, 0) * 80ms) backwards; }
+    .pop-in { animation: popIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--i, 0) * 80ms) backwards; }
+    .grow-x {
+      transform-box: fill-box;
+      transform-origin: 0 50%;
+      animation: growX 1s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 80ms) backwards;
+    }
+    .roll { animation: rollUp 1.5s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 80ms) backwards; }
+    .draw-ring { animation: drawRing 1.4s cubic-bezier(0.65, 0, 0.35, 1) backwards; }
     .still-only { display: none; }
-    .star-shimmer {
-      animation: starShimmer 6.2s ease-in-out infinite;
-    }
-    .ant-dot {
-      animation: antBreathe 5.2s ease-in-out infinite;
-    }
     @media (prefers-reduced-motion: reduce) {
-      .orbit-inner-track, .core-ring, .star-shimmer, .ant-dot { animation: none !important; }
+      * { animation: none !important; }
       .motion-only { display: none; }
       .still-only { display: inline; }
     }
@@ -439,23 +474,93 @@ def polar_arc(cx: float, cy: float, r: float, a0: float, a1: float) -> str:
     return f"M {x0:.2f} {y0:.2f} A {r:.2f} {r:.2f} 0 {large} 1 {x1:.2f} {y1:.2f}"
 
 
-def orbiter_layers(shape: str, path: str, lag: float, front: float, back: float) -> tuple[str, str]:
-    dur = 16.0
-    begin = f"{lag - dur:.2f}s"
+def odometer(uid: str, value: int, x: float, y: float, size: float, advance: float, fill: str, order: int = 0) -> str:
+    text = format_kpi(value)
+    row = size * 1.2
+    columns = []
+    for col in range(len(text)):
+        reached = value // 10 ** (len(text) - 1 - col)
+        digits = [n % 10 for n in range(max(0, reached - 19), reached + 1)]
+        last = len(digits) - 1
+        spans = "".join(
+            f'<tspan x="{x + col * advance:.1f}" y="{y - (last - k) * row:g}">{digit}</tspan>'
+            for k, digit in enumerate(digits)
+        )
+        columns.append(f'<text class="roll" style="--roll:{last * row:.1f}px;--i:{order + col}">{spans}</text>')
+    window = (
+        f'x="{x - 2:.1f}" y="{y - size * 0.98:.1f}" width="{len(text) * advance + 4:.1f}" height="{size * 1.18:.1f}"'
+    )
+    return (
+        f'<linearGradient id="odoFade_{uid}" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="#000"/><stop offset="0.16" stop-color="#fff"/>'
+        f'<stop offset="0.87" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>'
+        f'<mask id="odo_{uid}" maskUnits="userSpaceOnUse" {window}><rect {window} fill="url(#odoFade_{uid})"/></mask>'
+        f'<g mask="url(#odo_{uid})" fill="{fill}" font-family="{MONO}" font-size="{size:g}" font-weight="600">'
+        f'{"".join(columns)}</g>'
+    )
 
-    def layer(values: tuple[float, ...]) -> str:
+
+def orbit_pass(px: float, py: float, rx: float, ry: float, tilt: float) -> float:
+    a = math.radians(-tilt)
+    local = (px * math.cos(a) - py * math.sin(a), px * math.sin(a) + py * math.cos(a))
+    steps = 720
+    points = [
+        (rx * math.cos(math.tau * k / steps), ry * math.sin(math.tau * k / steps)) for k in range(steps + 1)
+    ]
+    run = 0.0
+    nearest, at = math.inf, 0.0
+    for prev, cur in zip(points, points[1:]):
+        run += math.dist(prev, cur)
+        gap = math.dist(cur, local)
+        if gap < nearest:
+            nearest, at = gap, run
+    return at / run
+
+
+def pass_pulse(attr: str, values: str, at: float) -> str:
+    begin = (at - 0.02 * ORBIT_PERIOD) % ORBIT_PERIOD - ORBIT_PERIOD
+    return (
+        f'<animate attributeName="{attr}" values="{values}" keyTimes="0;0.02;0.12;1" '
+        f'dur="{ORBIT_PERIOD:g}s" begin="{begin:.2f}s" repeatCount="indefinite"/>'
+    )
+
+
+def comet_tail(path: str, color: str, period: float, lag: float, segments: list[tuple[int, float, float]]) -> str:
+    return "".join(
+        f'<path d="{path}" pathLength="1000" stroke="{color}" stroke-width="{width:g}" opacity="{opacity:g}" '
+        f'stroke-dasharray="{length} {1000 - length}">'
+        f'<animate attributeName="stroke-dashoffset" values="{length};{length - 1000}" dur="{period:g}s" '
+        f'begin="{lag - period:g}s" repeatCount="indefinite"/></path>'
+        for length, width, opacity in segments
+    )
+
+
+def orbiter_layers(shape: str, path: str, lag: float, front: float, back: float) -> tuple[str, str]:
+    begin = f"{lag - ORBIT_PERIOD:g}s"
+
+    def layer(body: str, values: tuple[float, ...]) -> str:
         opacity = ";".join(f"{v:.2f}" for v in values)
         return (
-            f'<g class="motion-only" opacity="0">{shape}'
-            f'<animateMotion dur="{dur:.0f}s" begin="{begin}" repeatCount="indefinite" path="{path}"/>'
+            f'<g opacity="0">{body}'
+            f'<animateMotion dur="{ORBIT_PERIOD:g}s" begin="{begin}" repeatCount="indefinite" path="{path}"/>'
             f'<animate attributeName="opacity" values="{opacity}" keyTimes="0;0.03;0.47;0.53;0.97;1" '
-            f'dur="{dur:.0f}s" begin="{begin}" repeatCount="indefinite"/>'
+            f'dur="{ORBIT_PERIOD:g}s" begin="{begin}" repeatCount="indefinite"/>'
             f"</g>"
         )
 
     return (
-        layer((back / 2, 0, 0, back, back, back / 2)),
-        layer((front / 2, front, front, 0, 0, front / 2)),
+        layer(f'<g transform="scale(0.78)">{shape}</g>', (back / 2, 0, 0, back, back, back / 2)),
+        layer(shape, (front / 2, front, front, 0, 0, front / 2)),
+    )
+
+
+def span_highlight(span: tuple[float, float], period: float) -> str:
+    start, end = span
+    fade = min(0.015, (end - start) / 2)
+    keys = ";".join(f"{k:.4f}" for k in (start, start + fade, end - fade, end))
+    return (
+        f'<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;{keys};1" '
+        f'dur="{period:g}s" repeatCount="indefinite"/>'
     )
 
 
@@ -463,9 +568,8 @@ def render_identity_card(m: ProfileMetrics, mode: str) -> str:
     t = THEMES[mode]
     uid = f"cid_{mode}"
     pr_txt = format_kpi(m.merged_prs)
-    repo_txt = format_kpi(m.upstream_repos)
     bug_txt = format_kpi(m.bug_reports)
-    note_txt = format_kpi(m.field_notes)
+    pr_dot_x = kpi_accent_x(20, pr_txt)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="263" viewBox="0 0 {CARD_WIDTH} 263" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} identity and upstream metrics">
   <defs>
     <clipPath id="cardClip_{uid}">
@@ -476,19 +580,17 @@ def render_identity_card(m: ProfileMetrics, mode: str) -> str:
       <stop offset="65%" stop-color="{t["accent"]}" stop-opacity="0.65"/>
       <stop offset="100%" stop-color="{t["accent"]}" stop-opacity="0.22"/>
     </linearGradient>
-    <linearGradient id="glint_{uid}" x1="-140" y1="0" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+    <linearGradient id="glint_{uid}" x1="0" y1="0" x2="140" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
       <stop offset="50%" stop-color="{t["accent_hi"]}" stop-opacity="0.92"/>
       <stop offset="100%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
-      <animate attributeName="x1" values="-140;460;460" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
-      <animate attributeName="x2" values="0;600;600" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
     </linearGradient>
   </defs>
 {ANIM_CSS}
   <g clip-path="url(#cardClip_{uid})">
     <rect x="1.5" y="1.5" width="401" height="260" rx="8" fill="{t["canvas"]}"/>
     <rect x="1.5" y="1.5" width="401" height="3" fill="url(#topRule_{uid})"/>
-    <rect class="motion-only" x="1.5" y="1.5" width="401" height="3" fill="url(#glint_{uid})"/>
+    <rect class="motion-only glint" y="1.5" width="140" height="3" fill="url(#glint_{uid})"/>
   </g>
   <rect x="1.5" y="1.5" width="401" height="260" rx="8" stroke="{t["border"]}" stroke-width="1"/>
 
@@ -497,18 +599,19 @@ def render_identity_card(m: ProfileMetrics, mode: str) -> str:
 
   <line x1="20" y1="100.5" x2="384" y2="100.5" stroke="{t["divider"]}" stroke-width="1"/>
 
-  <text x="20" y="147" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{pr_txt}</text>
-  <circle cx="{kpi_accent_x(20, pr_txt):.1f}" cy="135" r="3.2" fill="{t["accent"]}"/>
+  {odometer("prs", m.merged_prs, 20, 147, 34, 19.3, t["fg"])}
+  <circle class="motion-only dot-ping" cx="{pr_dot_x:.1f}" cy="135" r="3.2" fill="{t["accent"]}"/>
+  <circle cx="{pr_dot_x:.1f}" cy="135" r="3.2" fill="{t["accent"]}"/>
   <text x="20" y="167" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Merged PRs</text>
 
-  <text x="210" y="147" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{repo_txt}</text>
+  {odometer("repos", m.upstream_repos, 210, 147, 34, 19.3, t["fg"], 2)}
   <text x="210" y="167" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Repositories</text>
 
-  <text x="20" y="220" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{bug_txt}</text>
+  {odometer("bugs", m.bug_reports, 20, 220, 34, 19.3, t["fg"], 4)}
   {star_4pt(kpi_accent_x(20, bug_txt), 208, 4.9, t["gold_fill"], cls="star-shimmer", style="animation-delay:-1.1s")}
   <text x="20" y="240" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Bug reports</text>
 
-  <text x="210" y="220" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{note_txt}</text>
+  {odometer("notes", m.field_notes, 210, 220, 34, 19.3, t["fg"], 6)}
   <text x="210" y="240" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Field notes</text>
 </svg>
 """
@@ -526,19 +629,8 @@ def render_orbit_card(m: ProfileMetrics, mode: str) -> str:
         x1, y1 = cx + (r_out + 0.5) * math.cos(tr), cy + (r_out + 0.5) * math.sin(tr)
         x2, y2 = cx + (r_out + 6.0) * math.cos(tr), cy + (r_out + 6.0) * math.sin(tr)
         tick_lines.append(
-            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{t["tick"]}" stroke-width="1.2"/>'
+            f'<line class="fade-in" style="--i:12" x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{t["tick"]}" stroke-width="1.2"/>'
         )
-
-    radial_lines = []
-    for idx, _ in enumerate(m.orbit):
-        r, deg_a, _ = ORBIT_SLOTS[idx]
-        if r == r_in:
-            rad = math.radians(deg_a)
-            x1, y1 = cx + 27.0 * math.cos(rad), cy + 27.0 * math.sin(rad)
-            x2, y2 = cx + (r_in - 9.0) * math.cos(rad), cy + (r_in - 9.0) * math.sin(rad)
-            radial_lines.append(
-                f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{t["radial"]}" stroke-width="1.05"/>'
-            )
 
     back_arc_d = f"M {-rx_ell:.0f} 0 A {rx_ell:.0f} {ry_ell:.0f} 0 0 1 {rx_ell:.0f} 0"
     front_arc_d = f"M {rx_ell:.0f} 0 A {rx_ell:.0f} {ry_ell:.0f} 0 0 1 {-rx_ell:.0f} 0"
@@ -551,78 +643,98 @@ def render_orbit_card(m: ProfileMetrics, mode: str) -> str:
         f'<circle r="6.0" stroke="{t["accent"]}" stroke-width="1.0" opacity="0.42"/>'
         f'<circle r="2.7" fill="{t["accent"]}"/>'
     )
-    orbiters = [
-        (f'<circle r="1.05" fill="{t["accent"]}"/>', 0.78, 0.22, 0.08),
-        (f'<circle r="1.50" fill="{t["accent"]}"/>', 0.58, 0.38, 0.14),
-        (f'<circle r="2.00" fill="{t["accent"]}"/>', 0.38, 0.56, 0.22),
-        (satellite, 0.0, 1.0, 0.45),
-        (star_4pt(0, 0, 3.3, t["gold_fill"]), 8.0, 0.95, 0.40),
-    ]
-    layers = [orbiter_layers(shape, full_ellipse_d, *timing) for shape, *timing in orbiters]
+    tail = [(96, 1.0, 0.16), (66, 1.5, 0.22), (38, 2.0, 0.34), (16, 2.6, 0.5)]
+    satellite_back, satellite_front = orbiter_layers(satellite, full_ellipse_d, 0.0, 1.0, 0.45)
+    star_back, star_front = orbiter_layers(star_4pt(0, 0, 3.6, t["gold_fill"]), full_ellipse_d, 8.0, 0.95, 0.40)
+    tails = comet_tail(full_ellipse_d, t["accent"], ORBIT_PERIOD, 0.0, tail) + comet_tail(
+        full_ellipse_d, t["gold_fill"], ORBIT_PERIOD, 8.0, [(44, 0.9, 0.3), (22, 1.4, 0.4)]
+    )
     still_rad = math.radians(68)
     still_x, still_y = rx_ell * math.cos(still_rad), ry_ell * math.sin(still_rad)
     ellipse_frame = f'<g transform="translate({cx:.1f}, {cy:.1f}) rotate({tilt})">'
 
-    orbit_parts = [
-        *tick_lines,
-        *radial_lines,
-        f'<circle class="orbit-inner-track" cx="{cx:.1f}" cy="{cy:.1f}" r="{r_in:.1f}" pathLength="301" stroke="{t["orbit_inner"]}" stroke-width="1.2" stroke-dasharray="3 4"/>',
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r_out:.1f}" stroke="{t["orbit"]}" stroke-width="1.15"/>',
-        f"{ellipse_frame}"
-        f'<path d="{back_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.15" stroke-dasharray="3 4" opacity="0.42" fill="none"/>'
-        f'{"".join(back for back, _ in layers)}'
-        f"</g>",
-        f'<circle class="core-ring" cx="{cx:.1f}" cy="{cy:.1f}" r="26" pathLength="156" stroke="{t["divider"]}" stroke-width="1.05" stroke-dasharray="8 5"/>',
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="21" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1.35"/>',
-        kapu_mark(cx - 9.0, cy - 9.0, 1.38, t["fg"]),
-        f"{ellipse_frame}"
-        f'<path d="{front_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.35" opacity="0.62" fill="none"/>'
-        f'{"".join(front for _, front in layers)}'
-        f'<g class="still-only" transform="translate({still_x:.1f}, {still_y:.1f})">{satellite}</g>'
-        f"</g>",
-    ]
-
+    radial_lines: list[str] = []
+    nodes: list[str] = []
+    rings: list[str] = []
+    glows: list[str] = []
     max_merged = max((r.merged_prs for r in m.orbit), default=0)
     star_idx = 0
     for idx, repo in enumerate(m.orbit):
         r, deg_a, anchor = ORBIT_SLOTS[idx]
         rad = math.radians(deg_a)
         nx, ny = cx + r * math.cos(rad), cy + r * math.sin(rad)
+        lag = 0.0 if repo.merged_prs > 0 else 8.0
+        at = lag + ORBIT_PERIOD * orbit_pass(nx - cx, ny - cy, rx_ell, ry_ell, tilt)
+        glow = t["accent"] if repo.merged_prs > 0 else t["gold_fill"]
+        if r == r_in:
+            x1, y1 = cx + 27.0 * math.cos(rad), cy + 27.0 * math.sin(rad)
+            x2, y2 = cx + (r_in - 9.0) * math.cos(rad), cy + (r_in - 9.0) * math.sin(rad)
+            spoke = f'x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}"'
+            radial_lines.append(f'<line {spoke} stroke="{t["radial"]}" stroke-width="1.05"/>')
+            rings.append(
+                f'<line {spoke} stroke="{glow}" stroke-width="1.5" stroke-linecap="round" opacity="0">'
+                f'{pass_pulse("opacity", "0;1;0;0", at)}</line>'
+            )
         if repo.merged_prs > 0:
             is_primary = idx == 0 and repo.merged_prs >= 2 and repo.merged_prs == max_merged
-            if is_primary:
-                orbit_parts.append(
-                    f'<circle class="motion-only" cx="{nx:.1f}" cy="{ny:.1f}" r="8.4" fill="none" stroke="{t["accent"]}" stroke-width="1.05">'
-                    f'<animate attributeName="r" values="8.4;16.2;16.2" keyTimes="0;0.65;1" dur="5.2s" repeatCount="indefinite"/>'
-                    f'<animate attributeName="opacity" values="0.48;0;0" keyTimes="0;0.65;1" dur="5.2s" repeatCount="indefinite"/>'
-                    f"</circle>"
-                )
-                orbit_parts.append(
-                    f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="8.4" fill="{t["canvas"]}" stroke="{t["accent"]}" stroke-width="1.35"/>'
-                )
-                orbit_parts.append(f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="3.6" fill="{t["accent"]}"/>')
-            else:
-                orbit_parts.append(
-                    f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="6.5" fill="{t["canvas"]}" stroke="{t["accent"]}" stroke-width="1.2"/>'
-                )
-                orbit_parts.append(f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="2.9" fill="{t["accent"]}"/>')
+            halo, dot = (8.4, 3.6) if is_primary else (6.5, 2.9)
+            rings.append(
+                f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="{halo}" stroke="{glow}" stroke-width="1.2" opacity="0">'
+                f'{pass_pulse("r", f"{halo};{halo + 1.5};{halo * 2.3:.1f};{halo * 2.3:.1f}", at)}'
+                f'{pass_pulse("opacity", "0;0.7;0;0", at)}</circle>'
+            )
+            glows.append(
+                f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="{dot + 1.4:.1f}" fill="{t["flare"]}" opacity="0">'
+                f'{pass_pulse("opacity", "0;1;0;0", at)}</circle>'
+            )
+            node = (
+                f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="{halo}" fill="{t["canvas"]}" stroke="{t["accent"]}" stroke-width="{1.35 if is_primary else 1.2}"/>'
+                f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="{dot}" fill="{t["accent"]}"/>'
+            )
             lcol, fw = t["fg"], "600"
         else:
-            orbit_parts.append(f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="6.5" fill="{t["canvas"]}"/>')
-            delay = f"-{star_idx * 2.1:.1f}s"
-            star_idx += 1
-            orbit_parts.append(
-                star_4pt(nx, ny, 5.0, t["gold_fill"], cls="star-shimmer", style=f"animation-delay:{delay}")
+            glows.append(
+                f'<g opacity="0">{star_4pt(nx, ny, 9.0, t["gold_fill"])}{pass_pulse("opacity", "0;1;0;0", at)}</g>'
             )
+            node = (
+                f'<circle cx="{nx:.1f}" cy="{ny:.1f}" r="6.5" fill="{t["canvas"]}"/>'
+                f'{star_4pt(nx, ny, 5.0, t["gold_fill"], cls="star-shimmer", style=f"animation-delay:-{star_idx * 2.1:.1f}s")}'
+            )
+            star_idx += 1
             lcol, fw = t["muted"], "500"
 
         dx = 11.5 if anchor == "start" else -11.5
         dy = 4.2
-        orbit_parts.append(
-            f'<text x="{nx+dx:.1f}" y="{ny+dy:.1f}" text-anchor="{anchor}" '
+        nodes.append(
+            f'<g class="pop-in" style="--i:{idx + 4}">{node}</g>'
+            f'<text class="fade-in" style="--i:{idx + 5}" x="{nx+dx:.1f}" y="{ny+dy:.1f}" text-anchor="{anchor}" '
             f'fill="{lcol}" stroke="{t["canvas"]}" stroke-width="4" paint-order="stroke" stroke-linejoin="round" '
             f'font-family="{MONO}" font-size="12" font-weight="{fw}">{esc(repo.short_name)}</text>'
         )
+
+    orbit_parts = [
+        f'<clipPath id="orbitBack"><rect x="-116" y="-26" width="232" height="26"/></clipPath>'
+        f'<clipPath id="orbitFront"><rect x="-116" y="0" width="232" height="26"/></clipPath>',
+        *tick_lines,
+        *radial_lines,
+        f'<circle class="orbit-inner-track" cx="{cx:.1f}" cy="{cy:.1f}" r="{r_in:.1f}" pathLength="301" stroke="{t["orbit_inner"]}" stroke-width="1.2" stroke-dasharray="3 4"/>',
+        f'<circle class="draw-ring" cx="{cx:.1f}" cy="{cy:.1f}" r="{r_out:.1f}" pathLength="100" stroke="{t["orbit"]}" stroke-width="1.15"/>',
+        f"{ellipse_frame}"
+        f'<path class="fade-in" style="--i:6" d="{back_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.15" stroke-dasharray="3 4" opacity="0.42"/>'
+        f'<g class="motion-only fade-in" style="--i:12"><g clip-path="url(#orbitBack)" opacity="0.5">{tails}</g>{satellite_back}{star_back}</g>'
+        f"</g>",
+        f'<circle class="core-ring" cx="{cx:.1f}" cy="{cy:.1f}" r="26" pathLength="156" stroke="{t["divider"]}" stroke-width="1.05" stroke-dasharray="8 5"/>',
+        f'<g class="pop-in"><circle cx="{cx:.1f}" cy="{cy:.1f}" r="21" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1.35"/>'
+        f'{kapu_mark(cx - 9.0, cy - 9.0, 1.38, t["fg"])}</g>',
+        f"{ellipse_frame}"
+        f'<path class="fade-in" style="--i:6" d="{front_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.35" opacity="0.62"/>'
+        f'<g class="motion-only fade-in" style="--i:12"><g clip-path="url(#orbitFront)">{tails}</g>{satellite_front}{star_front}</g>'
+        f'<g class="still-only" transform="translate({still_x:.1f}, {still_y:.1f})">{satellite}</g>'
+        f"</g>",
+        f'<g class="motion-only fade-in" style="--i:12">{"".join(rings)}</g>',
+        *nodes,
+        f'<g class="motion-only fade-in" style="--i:12">{"".join(glows)}</g>',
+    ]
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="263" viewBox="0 0 {CARD_WIDTH} 263" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream orbit map">
 {ANIM_CSS}
@@ -646,6 +758,7 @@ def render_repos_card(m: ProfileMetrics, mode: str) -> str:
     t = THEMES[mode]
     max_total = max((r.total for r in m.footprint), default=1)
     rows = []
+    pr_bars = []
     for idx, repo in enumerate(m.footprint):
         ry = 71 + idx * 29
         bar_x = 114
@@ -659,16 +772,18 @@ def render_repos_card(m: ProfileMetrics, mode: str) -> str:
             f'<rect x="{bar_x}" y="{ry-9}" width="{bar_max_w}" height="8.5" rx="2.5" fill="{t["track"]}"/>'
         )
         cur_x = float(bar_x)
+        rows.append(f'<g class="grow-x" style="--i:{idx + 1}">')
         if mw > 0:
             w_draw = mw - (2.0 if iw > 0 else 0.0)
-            rows.append(
-                f'<rect x="{cur_x:.1f}" y="{ry-9}" width="{max(3.0, w_draw):.1f}" height="8.5" rx="2.5" fill="{t["accent"]}"/>'
-            )
+            bar = f'x="{cur_x:.1f}" y="{ry-9}" width="{max(3.0, w_draw):.1f}" height="8.5" rx="2.5"'
+            rows.append(f'<rect {bar} fill="{t["accent"]}"/>')
+            pr_bars.append(f"<rect {bar}/>")
             cur_x += mw
         if iw > 0:
             rows.append(
                 f'<rect x="{cur_x + (1.5 if mw > 0 else 0):.1f}" y="{ry-9}" width="{max(3.0, iw - (1.5 if mw > 0 else 0)):.1f}" height="8.5" rx="2.5" fill="{t["issue_bar"]}"/>'
             )
+        rows.append("</g>")
         for col_x, count in ((322, repo.merged_prs), (384, repo.issues)):
             rows.append(
                 f'<text x="{col_x}" y="{ry}" text-anchor="end" fill="{t["fg2"] if count else t["subtle"]}" '
@@ -676,6 +791,15 @@ def render_repos_card(m: ProfileMetrics, mode: str) -> str:
             )
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="239" viewBox="0 0 {CARD_WIDTH} 239" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream repositories">
+  <defs>
+    <clipPath id="prBars">{"".join(pr_bars)}</clipPath>
+    <linearGradient id="sheen" x1="0" y1="0" x2="110" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
+      <stop offset="50%" stop-color="{t["accent_hi"]}" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="{t["accent_hi"]}" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+{ANIM_CSS}
   <rect x="1.5" y="1.5" width="401" height="236" rx="8" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1"/>
   <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14.5" font-weight="600">Repositories</text>
   <rect x="295" y="21" width="9" height="9" rx="2" fill="{t["accent"]}"/>
@@ -684,6 +808,9 @@ def render_repos_card(m: ProfileMetrics, mode: str) -> str:
   <text x="384" y="30" text-anchor="end" fill="{t["subtle"]}" font-family="{MONO}" font-size="11">Issue</text>
   <line x1="20" y1="43.5" x2="384" y2="43.5" stroke="{t["divider"]}" stroke-width="1"/>
   {" ".join(rows)}
+  <g class="motion-only" clip-path="url(#prBars)">
+    <polygon class="glint" points="40,50 110,50 70,240 0,240" fill="url(#sheen)"/>
+  </g>
 </svg>
 """
 
@@ -704,24 +831,43 @@ def render_languages_card(m: ProfileMetrics, mode: str) -> str:
             f'x2="{cx+71*math.cos(tr):.1f}" y2="{cy+71*math.sin(tr):.1f}" stroke="{t["tick"]}" stroke-width="1.1"/>'
         )
 
+    scan_period = 24.0
+    spans: list[tuple[float, float]] = []
+    active_parts: list[str] = []
     if not m.languages:
         ring_parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" stroke="{t["track"]}" stroke-width="13" fill="none"/>')
     elif len(m.languages) == 1:
         ring_parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" stroke="{lang_cols[0]}" stroke-width="13" fill="none"/>')
     else:
+        ring_parts.append(
+            f'<mask id="ringReveal" maskUnits="userSpaceOnUse" x="{cx-64:.0f}" y="{cy-64:.0f}" width="128" height="128">'
+            f'<circle class="draw-ring" cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" pathLength="100" stroke="#fff" stroke-width="20" '
+            f'transform="rotate(-90 {cx:.1f} {cy:.1f})"/></mask><g mask="url(#ringReveal)">'
+        )
         angle = -90.0
         gap = 3.0
         for idx, (_, pct, _) in enumerate(m.languages):
             sweep = max(4.0, (pct / 100.0) * 360.0 - gap)
             col = lang_cols[min(idx, len(lang_cols) - 1)]
-            ring_parts.append(
-                f'<path d="{polar_arc(cx, cy, r, angle, angle + sweep)}" stroke="{col}" stroke-width="13" stroke-linecap="butt" fill="none"/>'
+            arc = polar_arc(cx, cy, r, angle, angle + sweep)
+            ring_parts.append(f'<path d="{arc}" stroke="{col}" stroke-width="13" stroke-linecap="butt" fill="none"/>')
+            span = ((angle + 90.0) / 360.0, min(1.0, (angle + 90.0 + sweep) / 360.0))
+            spans.append(span)
+            active_parts.append(
+                f'<path d="{arc}" stroke="{col}" stroke-width="18" opacity="0">{span_highlight(span, scan_period)}</path>'
             )
             angle += sweep + gap
+        ring_parts.append("</g>")
 
+    scan_path = f"M {cx:.1f} {cy-66:.1f} a 66 66 0 0 1 0 132 a 66 66 0 0 1 0 -132"
     ring_parts.append(
-        f'<text x="{cx:.1f}" y="{cy+4:.1f}" text-anchor="middle" fill="{t["fg"]}" font-family="{MONO}" font-size="24" font-weight="600">{format_kpi(total_cnt)}</text>'
+        f'<g class="motion-only fade-in" style="--i:18">{"".join(active_parts)}'
+        f'{comet_tail(scan_path, t["accent"], scan_period, scan_period, [(110, 1.0, 0.25), (56, 1.5, 0.45)])}'
+        f'<circle r="2.6" fill="{t["accent"]}">'
+        f'<animateMotion dur="{scan_period:g}s" repeatCount="indefinite" path="{scan_path}"/></circle></g>'
     )
+    total_x = cx - len(format_kpi(total_cnt)) * 14.4 / 2
+    ring_parts.append(odometer("total", total_cnt, total_x, cy + 4, 24, 14.4, t["fg"], 4))
     ring_parts.append(
         f'<text x="{cx:.1f}" y="{cy+21:.1f}" text-anchor="middle" fill="{t["subtle"]}" font-family="{SANS}" font-size="11">total</text>'
     )
@@ -731,7 +877,14 @@ def render_languages_card(m: ProfileMetrics, mode: str) -> str:
     for idx, (lname, pct, cnt) in enumerate(m.languages):
         ly = start_y + idx * 31
         col = lang_cols[min(idx, len(lang_cols) - 1)]
-        legend_parts.append(f'<rect x="206" y="{ly-10:.1f}" width="9" height="9" rx="2" fill="{col}"/>')
+        if spans:
+            legend_parts.append(
+                f'<g class="motion-only fade-in" style="--i:18"><rect x="203" y="{ly-13:.1f}" width="15" height="15" rx="4.5" '
+                f'stroke="{col}" stroke-width="1.2" opacity="0">{span_highlight(spans[idx], scan_period)}</rect></g>'
+            )
+        legend_parts.append(
+            f'<rect class="pop-in" style="--i:{idx * 2 + 4}" x="206" y="{ly-10:.1f}" width="9" height="9" rx="2" fill="{col}"/>'
+        )
         legend_parts.append(
             f'<text x="223" y="{ly-1:.1f}" fill="{t["fg2"]}" font-family="{SANS}" font-size="13.5" font-weight="500">{esc(lname)}</text>'
         )

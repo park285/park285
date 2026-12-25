@@ -154,11 +154,18 @@ class GenerateProfileTests(unittest.TestCase):
 
     def test_reduced_motion_stops_every_moving_element(self) -> None:
         m = generate.compute_metrics(SAMPLE_SNAPSHOT)
-        for fn in (generate.render_identity_card, generate.render_orbit_card, generate.render_languages_card):
-            root = ET.fromstring(fn(m, "dark"))
+        for fn in (
+            generate.render_identity_card,
+            generate.render_orbit_card,
+            generate.render_repos_card,
+            generate.render_languages_card,
+        ):
+            svg = fn(m, "dark")
+            self.assertRegex(svg, r"prefers-reduced-motion: reduce\) \{\s+\* \{ animation: none !important; \}")
+            root = ET.fromstring(svg)
             parents = {child: parent for parent in root.iter() for child in parent}
             for el in root.iter():
-                if el.tag.rsplit("}", 1)[-1] not in ("animateMotion", "animateTransform"):
+                if el.tag.rsplit("}", 1)[-1] not in ("animate", "animateMotion", "animateTransform"):
                     continue
                 classes: set[str] = set()
                 node = el
@@ -178,6 +185,20 @@ class GenerateProfileTests(unittest.TestCase):
                 period = sum(int(v) for v in el.attrib["stroke-dasharray"].split())
                 self.assertEqual(drift % period, 0)
                 self.assertEqual(int(el.attrib["pathLength"]) % period, 0)
+
+    def test_odometer_rests_on_the_real_value(self) -> None:
+        for value in (0, 6, 10, 99, 128):
+            root = ET.fromstring(f'<svg>{generate.odometer("k", value, 20, 147, 34, 19.3, "#fff")}</svg>')
+            resting = [el.text or "" for el in root.iter("tspan") if float(el.attrib["y"]) == 147]
+            self.assertEqual("".join(resting), generate.format_kpi(value))
+
+    def test_orbit_pass_finds_the_closest_approach(self) -> None:
+        rx, ry, tilt = 108.0, 17.0, -14
+        for theta, expected in ((180, 0.5), (90, 0.25), (270, 0.75)):
+            lx, ly = rx * math.cos(math.radians(theta)), ry * math.sin(math.radians(theta))
+            a = math.radians(tilt)
+            px, py = lx * math.cos(a) - ly * math.sin(a), lx * math.sin(a) + ly * math.cos(a)
+            self.assertAlmostEqual(generate.orbit_pass(px, py, rx, ry, tilt), expected, places=2)
 
     def test_outer_orbit_labels_stay_outside_the_ring(self) -> None:
         outer = max(r for r, _, _ in generate.ORBIT_SLOTS)

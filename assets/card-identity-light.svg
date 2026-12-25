@@ -8,12 +8,10 @@
       <stop offset="65%" stop-color="#525ac7" stop-opacity="0.65"/>
       <stop offset="100%" stop-color="#525ac7" stop-opacity="0.22"/>
     </linearGradient>
-    <linearGradient id="glint_cid_light" x1="-140" y1="0" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+    <linearGradient id="glint_cid_light" x1="0" y1="0" x2="140" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#a8aeff" stop-opacity="0"/>
       <stop offset="50%" stop-color="#a8aeff" stop-opacity="0.92"/>
       <stop offset="100%" stop-color="#a8aeff" stop-opacity="0"/>
-      <animate attributeName="x1" values="-140;460;460" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
-      <animate attributeName="x2" values="0;600;600" keyTimes="0;0.30;1" dur="9s" repeatCount="indefinite"/>
     </linearGradient>
   </defs>
 
@@ -33,23 +31,54 @@
       0%, 100% { opacity: 1; }
       50%      { opacity: 0.42; }
     }
+    @keyframes glint {
+      0%        { transform: translateX(-150px); }
+      30%, 100% { transform: translateX(420px); }
+    }
+    @keyframes dotPing {
+      0%        { opacity: 0.55; transform: scale(1); }
+      32%, 100% { opacity: 0; transform: scale(3.4); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.3); }
+    }
+    @keyframes growX {
+      from { transform: scaleX(0); }
+    }
+    @keyframes rollUp {
+      from { transform: translateY(var(--roll)); }
+    }
+    @keyframes drawRing {
+      from { stroke-dasharray: 0 100; }
+      to   { stroke-dasharray: 100 0; }
+    }
     .orbit-inner-track {
       animation: orbitDrift 32s linear infinite;
     }
-    .core-ring {
+    .core-ring, .pop-in, .dot-ping {
       transform-box: fill-box;
       transform-origin: center;
-      animation: coreSpin 48s linear infinite;
     }
+    .core-ring { animation: coreSpin 48s linear infinite; }
+    .star-shimmer { animation: starShimmer 6.2s ease-in-out infinite; }
+    .ant-dot { animation: antBreathe 5.2s ease-in-out infinite; }
+    .glint { animation: glint 9s cubic-bezier(0.45, 0, 0.55, 1) 2s infinite backwards; }
+    .dot-ping { animation: dotPing 6.2s ease-out 2s infinite backwards; }
+    .fade-in { animation: fadeIn 0.6s ease-out calc(var(--i, 0) * 80ms) backwards; }
+    .pop-in { animation: popIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--i, 0) * 80ms) backwards; }
+    .grow-x {
+      transform-box: fill-box;
+      transform-origin: 0 50%;
+      animation: growX 1s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 80ms) backwards;
+    }
+    .roll { animation: rollUp 1.5s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 80ms) backwards; }
+    .draw-ring { animation: drawRing 1.4s cubic-bezier(0.65, 0, 0.35, 1) backwards; }
     .still-only { display: none; }
-    .star-shimmer {
-      animation: starShimmer 6.2s ease-in-out infinite;
-    }
-    .ant-dot {
-      animation: antBreathe 5.2s ease-in-out infinite;
-    }
     @media (prefers-reduced-motion: reduce) {
-      .orbit-inner-track, .core-ring, .star-shimmer, .ant-dot { animation: none !important; }
+      * { animation: none !important; }
       .motion-only { display: none; }
       .still-only { display: inline; }
     }
@@ -57,7 +86,7 @@
   <g clip-path="url(#cardClip_cid_light)">
     <rect x="1.5" y="1.5" width="401" height="260" rx="8" fill="#ffffff"/>
     <rect x="1.5" y="1.5" width="401" height="3" fill="url(#topRule_cid_light)"/>
-    <rect class="motion-only" x="1.5" y="1.5" width="401" height="3" fill="url(#glint_cid_light)"/>
+    <rect class="motion-only glint" y="1.5" width="140" height="3" fill="url(#glint_cid_light)"/>
   </g>
   <rect x="1.5" y="1.5" width="401" height="260" rx="8" stroke="#cfd6df" stroke-width="1"/>
 
@@ -66,17 +95,18 @@
 
   <line x1="20" y1="100.5" x2="384" y2="100.5" stroke="#dfe4ec" stroke-width="1"/>
 
-  <text x="20" y="147" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600" letter-spacing="-1.1">06</text>
+  <linearGradient id="odoFade_prs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="0.16" stop-color="#fff"/><stop offset="0.87" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="odo_prs" maskUnits="userSpaceOnUse" x="18.0" y="113.7" width="42.6" height="40.1"><rect x="18.0" y="113.7" width="42.6" height="40.1" fill="url(#odoFade_prs)"/></mask><g mask="url(#odo_prs)" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600"><text class="roll" style="--roll:0.0px;--i:0"><tspan x="20.0" y="147">0</tspan></text><text class="roll" style="--roll:244.8px;--i:1"><tspan x="39.3" y="-97.8">0</tspan><tspan x="39.3" y="-57">1</tspan><tspan x="39.3" y="-16.2">2</tspan><tspan x="39.3" y="24.6">3</tspan><tspan x="39.3" y="65.4">4</tspan><tspan x="39.3" y="106.2">5</tspan><tspan x="39.3" y="147">6</tspan></text></g>
+  <circle class="motion-only dot-ping" cx="72.0" cy="135" r="3.2" fill="#525ac7"/>
   <circle cx="72.0" cy="135" r="3.2" fill="#525ac7"/>
   <text x="20" y="167" fill="#4b515c" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">Merged PRs</text>
 
-  <text x="210" y="147" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600" letter-spacing="-1.1">10</text>
+  <linearGradient id="odoFade_repos" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="0.16" stop-color="#fff"/><stop offset="0.87" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="odo_repos" maskUnits="userSpaceOnUse" x="208.0" y="113.7" width="42.6" height="40.1"><rect x="208.0" y="113.7" width="42.6" height="40.1" fill="url(#odoFade_repos)"/></mask><g mask="url(#odo_repos)" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600"><text class="roll" style="--roll:40.8px;--i:2"><tspan x="210.0" y="106.2">0</tspan><tspan x="210.0" y="147">1</tspan></text><text class="roll" style="--roll:408.0px;--i:3"><tspan x="229.3" y="-261">0</tspan><tspan x="229.3" y="-220.2">1</tspan><tspan x="229.3" y="-179.4">2</tspan><tspan x="229.3" y="-138.6">3</tspan><tspan x="229.3" y="-97.8">4</tspan><tspan x="229.3" y="-57">5</tspan><tspan x="229.3" y="-16.2">6</tspan><tspan x="229.3" y="24.6">7</tspan><tspan x="229.3" y="65.4">8</tspan><tspan x="229.3" y="106.2">9</tspan><tspan x="229.3" y="147">0</tspan></text></g>
   <text x="210" y="167" fill="#4b515c" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">Repositories</text>
 
-  <text x="20" y="220" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600" letter-spacing="-1.1">10</text>
+  <linearGradient id="odoFade_bugs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="0.16" stop-color="#fff"/><stop offset="0.87" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="odo_bugs" maskUnits="userSpaceOnUse" x="18.0" y="186.7" width="42.6" height="40.1"><rect x="18.0" y="186.7" width="42.6" height="40.1" fill="url(#odoFade_bugs)"/></mask><g mask="url(#odo_bugs)" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600"><text class="roll" style="--roll:40.8px;--i:4"><tspan x="20.0" y="179.2">0</tspan><tspan x="20.0" y="220">1</tspan></text><text class="roll" style="--roll:408.0px;--i:5"><tspan x="39.3" y="-188">0</tspan><tspan x="39.3" y="-147.2">1</tspan><tspan x="39.3" y="-106.4">2</tspan><tspan x="39.3" y="-65.6">3</tspan><tspan x="39.3" y="-24.8">4</tspan><tspan x="39.3" y="16">5</tspan><tspan x="39.3" y="56.8">6</tspan><tspan x="39.3" y="97.6">7</tspan><tspan x="39.3" y="138.4">8</tspan><tspan x="39.3" y="179.2">9</tspan><tspan x="39.3" y="220">0</tspan></text></g>
   <path class="star-shimmer" style="animation-delay:-1.1s" d="M72.00 203.10 L73.32 206.68 L76.90 208.00 L73.32 209.32 L72.00 212.90 L70.68 209.32 L67.10 208.00 L70.68 206.68 Z" fill="#c99b1e"/>
   <text x="20" y="240" fill="#4b515c" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">Bug reports</text>
 
-  <text x="210" y="220" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600" letter-spacing="-1.1">07</text>
+  <linearGradient id="odoFade_notes" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="0.16" stop-color="#fff"/><stop offset="0.87" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="odo_notes" maskUnits="userSpaceOnUse" x="208.0" y="186.7" width="42.6" height="40.1"><rect x="208.0" y="186.7" width="42.6" height="40.1" fill="url(#odoFade_notes)"/></mask><g mask="url(#odo_notes)" fill="#111113" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="34" font-weight="600"><text class="roll" style="--roll:0.0px;--i:6"><tspan x="210.0" y="220">0</tspan></text><text class="roll" style="--roll:285.6px;--i:7"><tspan x="229.3" y="-65.6">0</tspan><tspan x="229.3" y="-24.8">1</tspan><tspan x="229.3" y="16">2</tspan><tspan x="229.3" y="56.8">3</tspan><tspan x="229.3" y="97.6">4</tspan><tspan x="229.3" y="138.4">5</tspan><tspan x="229.3" y="179.2">6</tspan><tspan x="229.3" y="220">7</tspan></text></g>
   <text x="210" y="240" fill="#4b515c" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">Field notes</text>
 </svg>
