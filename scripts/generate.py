@@ -84,25 +84,28 @@ THEMES: dict[str, dict[str, str]] = {
 }
 
 ORBIT_SLOTS: list[tuple[float, int, str]] = [
-    (54.0, -50, "start"),
-    (54.0, 50, "start"),
-    (54.0, 130, "end"),
-    (54.0, -130, "end"),
-    (90.0, 0, "start"),
-    (90.0, 180, "end"),
-    (90.0, -90, "start"),
-    (90.0, 90, "end"),
+    (48.0, -50, "start"),
+    (48.0, 50, "start"),
+    (48.0, 130, "end"),
+    (48.0, -130, "end"),
+    (96.0, 0, "start"),
+    (96.0, 180, "end"),
+    (96.0, -60, "start"),
+    (96.0, 120, "end"),
 ]
 
 ANIM_CSS = """
   <style>
     @keyframes orbitDrift {
       from { stroke-dashoffset: 0; }
-      to   { stroke-dashoffset: -48; }
+      to   { stroke-dashoffset: -49; }
+    }
+    @keyframes coreSpin {
+      to { transform: rotate(-360deg); }
     }
     @keyframes starShimmer {
       0%, 100% { opacity: 1; }
-      50%      { opacity: 0.46; }
+      50%      { opacity: 0.6; }
     }
     @keyframes antBreathe {
       0%, 100% { opacity: 1; }
@@ -111,6 +114,12 @@ ANIM_CSS = """
     .orbit-inner-track {
       animation: orbitDrift 32s linear infinite;
     }
+    .core-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: coreSpin 48s linear infinite;
+    }
+    .still-only { display: none; }
     .star-shimmer {
       animation: starShimmer 6.2s ease-in-out infinite;
     }
@@ -118,8 +127,9 @@ ANIM_CSS = """
       animation: antBreathe 5.2s ease-in-out infinite;
     }
     @media (prefers-reduced-motion: reduce) {
-      .orbit-inner-track, .star-shimmer, .ant-dot { animation: none !important; }
+      .orbit-inner-track, .core-ring, .star-shimmer, .ant-dot { animation: none !important; }
       .motion-only { display: none; }
+      .still-only { display: inline; }
     }
   </style>"""
 
@@ -429,6 +439,26 @@ def polar_arc(cx: float, cy: float, r: float, a0: float, a1: float) -> str:
     return f"M {x0:.2f} {y0:.2f} A {r:.2f} {r:.2f} 0 {large} 1 {x1:.2f} {y1:.2f}"
 
 
+def orbiter_layers(shape: str, path: str, lag: float, front: float, back: float) -> tuple[str, str]:
+    dur = 16.0
+    begin = f"{lag - dur:.2f}s"
+
+    def layer(values: tuple[float, ...]) -> str:
+        opacity = ";".join(f"{v:.2f}" for v in values)
+        return (
+            f'<g class="motion-only" opacity="0">{shape}'
+            f'<animateMotion dur="{dur:.0f}s" begin="{begin}" repeatCount="indefinite" path="{path}"/>'
+            f'<animate attributeName="opacity" values="{opacity}" keyTimes="0;0.03;0.47;0.53;0.97;1" '
+            f'dur="{dur:.0f}s" begin="{begin}" repeatCount="indefinite"/>'
+            f"</g>"
+        )
+
+    return (
+        layer((back / 2, 0, 0, back, back, back / 2)),
+        layer((front / 2, front, front, 0, 0, front / 2)),
+    )
+
+
 def render_identity_card(m: ProfileMetrics, mode: str) -> str:
     t = THEMES[mode]
     uid = f"cid_{mode}"
@@ -436,7 +466,7 @@ def render_identity_card(m: ProfileMetrics, mode: str) -> str:
     repo_txt = format_kpi(m.upstream_repos)
     bug_txt = format_kpi(m.bug_reports)
     note_txt = format_kpi(m.field_notes)
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="270" viewBox="0 0 {CARD_WIDTH} 270" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} identity and upstream metrics">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="263" viewBox="0 0 {CARD_WIDTH} 263" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} identity and upstream metrics">
   <defs>
     <clipPath id="cardClip_{uid}">
       <rect x="1.5" y="1.5" width="401" height="260" rx="8"/>
@@ -462,22 +492,21 @@ def render_identity_card(m: ProfileMetrics, mode: str) -> str:
   </g>
   <rect x="1.5" y="1.5" width="401" height="260" rx="8" stroke="{t["border"]}" stroke-width="1"/>
 
-  <text x="22" y="54" fill="{t["fg"]}" font-family="{SANS}" font-size="38" font-weight="700" letter-spacing="-1.5">{esc(DISPLAY_NAME)}</text>
-  <text x="120" y="54" fill="{t["subtle"]}" font-family="{MONO}" font-size="14.5">@{esc(USERNAME)}</text>
-  <text x="22" y="80" fill="{t["muted"]}" font-family="{SANS}" font-size="13.5">{esc(TAGLINE)}</text>
+  <text x="20" y="54" font-family="{SANS}"><tspan fill="{t["fg"]}" font-size="38" font-weight="700" letter-spacing="-1.5">{esc(DISPLAY_NAME)}</tspan><tspan dx="11" fill="{t["subtle"]}" font-family="{MONO}" font-size="14.5">@{esc(USERNAME)}</tspan></text>
+  <text x="20" y="80" fill="{t["muted"]}" font-family="{SANS}" font-size="13.5">{esc(TAGLINE)}</text>
 
-  <line x1="22" y1="100.5" x2="382" y2="100.5" stroke="{t["divider"]}" stroke-width="1"/>
+  <line x1="20" y1="100.5" x2="384" y2="100.5" stroke="{t["divider"]}" stroke-width="1"/>
 
-  <text x="22" y="147" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{pr_txt}</text>
-  <circle cx="{kpi_accent_x(22, pr_txt):.1f}" cy="135" r="3.2" fill="{t["accent"]}"/>
-  <text x="22" y="167" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Merged PRs</text>
+  <text x="20" y="147" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{pr_txt}</text>
+  <circle cx="{kpi_accent_x(20, pr_txt):.1f}" cy="135" r="3.2" fill="{t["accent"]}"/>
+  <text x="20" y="167" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Merged PRs</text>
 
   <text x="210" y="147" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{repo_txt}</text>
   <text x="210" y="167" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Repositories</text>
 
-  <text x="22" y="220" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{bug_txt}</text>
-  {star_4pt(kpi_accent_x(22, bug_txt), 208, 4.9, t["gold_fill"], cls="star-shimmer", style="animation-delay:-1.1s")}
-  <text x="22" y="240" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Bug reports</text>
+  <text x="20" y="220" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{bug_txt}</text>
+  {star_4pt(kpi_accent_x(20, bug_txt), 208, 4.9, t["gold_fill"], cls="star-shimmer", style="animation-delay:-1.1s")}
+  <text x="20" y="240" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Bug reports</text>
 
   <text x="210" y="220" fill="{t["fg"]}" font-family="{MONO}" font-size="34" font-weight="600" letter-spacing="-1.1">{note_txt}</text>
   <text x="210" y="240" fill="{t["muted"]}" font-family="{SANS}" font-size="13">Field notes</text>
@@ -487,12 +516,12 @@ def render_identity_card(m: ProfileMetrics, mode: str) -> str:
 
 def render_orbit_card(m: ProfileMetrics, mode: str) -> str:
     t = THEMES[mode]
-    cx, cy = 202.0, 140.0
-    r_in, r_out = 54.0, 90.0
-    rx_ell, ry_ell = 108.0, 28.0
+    cx, cy = 202.0, 153.0
+    r_in, r_out = 48.0, 96.0
+    rx_ell, ry_ell, tilt = 108.0, 17.0, -14
 
     tick_lines = []
-    for tdeg in (45, 135, 225, 315):
+    for tdeg in (-135, 45):
         tr = math.radians(tdeg)
         x1, y1 = cx + (r_out + 0.5) * math.cos(tr), cy + (r_out + 0.5) * math.sin(tr)
         x2, y2 = cx + (r_out + 6.0) * math.cos(tr), cy + (r_out + 6.0) * math.sin(tr)
@@ -518,47 +547,38 @@ def render_orbit_card(m: ProfileMetrics, mode: str) -> str:
         f"A {rx_ell:.0f} {ry_ell:.0f} 0 0 1 {rx_ell:.0f} 0 Z"
     )
 
-    trail_svg = []
-    for lag, rad_p, op_hi, op_lo in [
-        (0.24, 2.0, 0.52, 0.18),
-        (0.50, 1.5, 0.28, 0.08),
-        (0.78, 1.05, 0.14, 0.04),
-    ]:
-        trail_svg.append(
-            f'<circle class="motion-only" cx="0" cy="0" r="{rad_p:.2f}" fill="{t["accent"]}">'
-            f'<animateMotion dur="16s" begin="-{lag:.2f}s" repeatCount="indefinite" path="{full_ellipse_d}"/>'
-            f'<animate attributeName="opacity" values="{op_hi:.2f};{op_hi:.2f};{op_lo:.2f};{op_lo:.2f};{op_hi:.2f}" '
-            f'keyTimes="0;0.42;0.58;0.92;1" dur="16s" begin="-{lag:.2f}s" repeatCount="indefinite"/>'
-            f"</circle>"
-        )
+    satellite = (
+        f'<circle r="6.0" stroke="{t["accent"]}" stroke-width="1.0" opacity="0.42"/>'
+        f'<circle r="2.7" fill="{t["accent"]}"/>'
+    )
+    orbiters = [
+        (f'<circle r="1.05" fill="{t["accent"]}"/>', 0.78, 0.22, 0.08),
+        (f'<circle r="1.50" fill="{t["accent"]}"/>', 0.58, 0.38, 0.14),
+        (f'<circle r="2.00" fill="{t["accent"]}"/>', 0.38, 0.56, 0.22),
+        (satellite, 0.0, 1.0, 0.45),
+        (star_4pt(0, 0, 3.3, t["gold_fill"]), 8.0, 0.95, 0.40),
+    ]
+    layers = [orbiter_layers(shape, full_ellipse_d, *timing) for shape, *timing in orbiters]
+    still_rad = math.radians(68)
+    still_x, still_y = rx_ell * math.cos(still_rad), ry_ell * math.sin(still_rad)
+    ellipse_frame = f'<g transform="translate({cx:.1f}, {cy:.1f}) rotate({tilt})">'
 
     orbit_parts = [
         *tick_lines,
         *radial_lines,
-        f'<circle class="orbit-inner-track" cx="{cx:.1f}" cy="{cy:.1f}" r="{r_in:.1f}" stroke="{t["orbit_inner"]}" stroke-width="1.2" stroke-dasharray="3 4"/>',
+        f'<circle class="orbit-inner-track" cx="{cx:.1f}" cy="{cy:.1f}" r="{r_in:.1f}" pathLength="301" stroke="{t["orbit_inner"]}" stroke-width="1.2" stroke-dasharray="3 4"/>',
         f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r_out:.1f}" stroke="{t["orbit"]}" stroke-width="1.15"/>',
-        f'<g transform="translate({cx:.1f}, {cy:.1f}) rotate(-18)">'
-        f'<path d="{back_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.15" stroke-dasharray="3 4" opacity="0.28" fill="none"/>'
+        f"{ellipse_frame}"
+        f'<path d="{back_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.15" stroke-dasharray="3 4" opacity="0.42" fill="none"/>'
+        f'{"".join(back for back, _ in layers)}'
         f"</g>",
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="26" stroke="{t["divider"]}" stroke-width="1.05" stroke-dasharray="8 5">'
-        f'<animateTransform attributeName="transform" type="rotate" from="360 {cx:.1f} {cy:.1f}" to="0 {cx:.1f} {cy:.1f}" dur="48s" repeatCount="indefinite"/>'
-        f"</circle>",
+        f'<circle class="core-ring" cx="{cx:.1f}" cy="{cy:.1f}" r="26" pathLength="156" stroke="{t["divider"]}" stroke-width="1.05" stroke-dasharray="8 5"/>',
         f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="21" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1.35"/>',
         kapu_mark(cx - 9.0, cy - 9.0, 1.38, t["fg"]),
-        f'<g transform="translate({cx:.1f}, {cy:.1f}) rotate(-18)">'
-        f'<path d="{front_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.35" opacity="0.58" fill="none"/>'
-        f'{"".join(trail_svg)}'
-        f"<g>"
-        f'<circle cx="0" cy="0" r="6.0" fill="none" stroke="{t["accent"]}" stroke-width="1.0" opacity="0.42"/>'
-        f'<circle cx="0" cy="0" r="2.7" fill="{t["accent"]}"/>'
-        f'<animateMotion dur="16s" repeatCount="indefinite" path="{full_ellipse_d}"/>'
-        f'<animate attributeName="opacity" values="0.95;1;0.45;0.45;0.95" keyTimes="0;0.38;0.58;0.90;1" dur="16s" repeatCount="indefinite"/>'
-        f"</g>"
-        f'<g class="motion-only">'
-        f'{star_4pt(0, 0, 3.3, t["gold_fill"])}'
-        f'<animateMotion dur="16s" begin="-8s" repeatCount="indefinite" path="{full_ellipse_d}"/>'
-        f'<animate attributeName="opacity" values="0.9;0.95;0.38;0.38;0.9" keyTimes="0;0.38;0.58;0.90;1" dur="16s" begin="-8s" repeatCount="indefinite"/>'
-        f"</g>"
+        f"{ellipse_frame}"
+        f'<path d="{front_arc_d}" stroke="{t["accent_soft"]}" stroke-width="1.35" opacity="0.62" fill="none"/>'
+        f'{"".join(front for _, front in layers)}'
+        f'<g class="still-only" transform="translate({still_x:.1f}, {still_y:.1f})">{satellite}</g>'
         f"</g>",
     ]
 
@@ -598,29 +618,26 @@ def render_orbit_card(m: ProfileMetrics, mode: str) -> str:
 
         dx = 11.5 if anchor == "start" else -11.5
         dy = 4.2
-        if deg_a == -90:
-            dx, dy = 11.0, 3.8
-        elif deg_a == 90:
-            dx, dy = -11.0, 4.2
         orbit_parts.append(
             f'<text x="{nx+dx:.1f}" y="{ny+dy:.1f}" text-anchor="{anchor}" '
-            f'fill="{lcol}" stroke="{t["canvas"]}" stroke-width="5" paint-order="stroke" stroke-linejoin="round" '
+            f'fill="{lcol}" stroke="{t["canvas"]}" stroke-width="4" paint-order="stroke" stroke-linejoin="round" '
             f'font-family="{MONO}" font-size="12" font-weight="{fw}">{esc(repo.short_name)}</text>'
         )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="270" viewBox="0 0 {CARD_WIDTH} 270" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream orbit map">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="263" viewBox="0 0 {CARD_WIDTH} 263" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream orbit map">
 {ANIM_CSS}
   <rect x="1.5" y="1.5" width="401" height="260" rx="8" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1"/>
 
-  <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14" font-weight="600">Orbit Map</text>
-  {antenna_line_mark(382, 25, t)}
+  <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14.5" font-weight="600">Orbit Map</text>
+  {antenna_line_mark(377, 25, t)}
+  <line x1="20" y1="43.5" x2="384" y2="43.5" stroke="{t["divider"]}" stroke-width="1"/>
 
   {" ".join(orbit_parts)}
 
-  <circle cx="312" cy="246" r="2.7" fill="{t["accent"]}"/>
-  <text x="320" y="250" fill="{t["subtle"]}" font-family="{MONO}" font-size="10.5">PR</text>
-  {star_4pt(347, 246, 3.6, t["gold_fill"])}
-  <text x="356" y="250" fill="{t["subtle"]}" font-family="{MONO}" font-size="10.5">Report</text>
+  <circle cx="299" cy="245" r="2.7" fill="{t["accent"]}"/>
+  <text x="306" y="249" fill="{t["subtle"]}" font-family="{MONO}" font-size="11">PR</text>
+  {star_4pt(336, 245, 3.6, t["gold_fill"])}
+  <text x="384" y="249" text-anchor="end" fill="{t["subtle"]}" font-family="{MONO}" font-size="11">Report</text>
 </svg>
 """
 
@@ -632,20 +649,9 @@ def render_repos_card(m: ProfileMetrics, mode: str) -> str:
     for idx, repo in enumerate(m.footprint):
         ry = 71 + idx * 29
         bar_x = 114
-        bar_max_w = 166
+        bar_max_w = 160
         mw = round((repo.merged_prs / max_total) * bar_max_w)
         iw = round((repo.issues / max_total) * bar_max_w)
-        if repo.merged_prs and repo.issues:
-            meta = (
-                f'<tspan fill="{t["fg2"]}">{repo.merged_prs}</tspan><tspan fill="{t["subtle"]}"> PR · </tspan>'
-                f'<tspan fill="{t["fg2"]}">{repo.issues}</tspan><tspan fill="{t["subtle"]}"> iss</tspan>'
-            )
-        elif repo.merged_prs:
-            unit = " PRs" if repo.merged_prs > 1 else " PR"
-            meta = f'<tspan fill="{t["fg2"]}">{repo.merged_prs}</tspan><tspan fill="{t["subtle"]}">{unit}</tspan>'
-        else:
-            meta = f'<tspan fill="{t["fg2"]}">{repo.issues}</tspan><tspan fill="{t["subtle"]}"> iss</tspan>'
-
         rows.append(
             f'<text x="20" y="{ry}" fill="{t["fg2"]}" font-family="{MONO}" font-size="13.5" font-weight="500">{esc(repo.short_name)}</text>'
         )
@@ -663,15 +669,19 @@ def render_repos_card(m: ProfileMetrics, mode: str) -> str:
             rows.append(
                 f'<rect x="{cur_x + (1.5 if mw > 0 else 0):.1f}" y="{ry-9}" width="{max(3.0, iw - (1.5 if mw > 0 else 0)):.1f}" height="8.5" rx="2.5" fill="{t["issue_bar"]}"/>'
             )
-        rows.append(f'<text x="384" y="{ry}" text-anchor="end" font-family="{MONO}" font-size="12">{meta}</text>')
+        for col_x, count in ((322, repo.merged_prs), (384, repo.issues)):
+            rows.append(
+                f'<text x="{col_x}" y="{ry}" text-anchor="end" fill="{t["fg2"] if count else t["subtle"]}" '
+                f'font-family="{MONO}" font-size="12.5">{count or "–"}</text>'
+            )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="244" viewBox="0 0 {CARD_WIDTH} 244" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream repositories">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="239" viewBox="0 0 {CARD_WIDTH} 239" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream repositories">
   <rect x="1.5" y="1.5" width="401" height="236" rx="8" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1"/>
   <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14.5" font-weight="600">Repositories</text>
-  <text x="384" y="30" text-anchor="end" font-family="{MONO}" font-size="11">
-    <tspan fill="{t["accent"]}">■</tspan><tspan fill="{t["subtle"]}"> PR  </tspan>
-    <tspan fill="{t["issue_bar"]}">■</tspan><tspan fill="{t["subtle"]}"> Issue</tspan>
-  </text>
+  <rect x="295" y="21" width="9" height="9" rx="2" fill="{t["accent"]}"/>
+  <text x="322" y="30" text-anchor="end" fill="{t["subtle"]}" font-family="{MONO}" font-size="11">PR</text>
+  <rect x="337" y="21" width="9" height="9" rx="2" fill="{t["issue_bar"]}"/>
+  <text x="384" y="30" text-anchor="end" fill="{t["subtle"]}" font-family="{MONO}" font-size="11">Issue</text>
   <line x1="20" y1="43.5" x2="384" y2="43.5" stroke="{t["divider"]}" stroke-width="1"/>
   {" ".join(rows)}
 </svg>
@@ -685,7 +695,7 @@ def render_languages_card(m: ProfileMetrics, mode: str) -> str:
     total_cnt = sum(c for _, _, c in m.languages)
 
     ring_parts = [
-        f'<circle class="orbit-inner-track" cx="{cx:.1f}" cy="{cy:.1f}" r="66" stroke="{t["divider"]}" stroke-width="1" stroke-dasharray="3 4"/>',
+        f'<circle class="orbit-inner-track" cx="{cx:.1f}" cy="{cy:.1f}" r="66" pathLength="413" stroke="{t["divider"]}" stroke-width="1" stroke-dasharray="3 4"/>',
     ]
     for td in (45, 135, 225, 315):
         tr = math.radians(td)
@@ -717,21 +727,21 @@ def render_languages_card(m: ProfileMetrics, mode: str) -> str:
     )
 
     legend_parts = []
-    start_y = 95
+    start_y = cy + 5.5 - (len(m.languages) - 1) * 15.5
     for idx, (lname, pct, cnt) in enumerate(m.languages):
         ly = start_y + idx * 31
         col = lang_cols[min(idx, len(lang_cols) - 1)]
-        legend_parts.append(f'<rect x="206" y="{ly-10}" width="9" height="9" rx="2" fill="{col}"/>')
+        legend_parts.append(f'<rect x="206" y="{ly-10:.1f}" width="9" height="9" rx="2" fill="{col}"/>')
         legend_parts.append(
-            f'<text x="223" y="{ly-1}" fill="{t["fg2"]}" font-family="{SANS}" font-size="13.5" font-weight="500">{esc(lname)}</text>'
+            f'<text x="223" y="{ly-1:.1f}" fill="{t["fg2"]}" font-family="{SANS}" font-size="13.5" font-weight="500">{esc(lname)}</text>'
         )
         legend_parts.append(
-            f'<text x="384" y="{ly-1}" text-anchor="end" font-family="{MONO}" font-size="12.5">'
+            f'<text x="384" y="{ly-1:.1f}" text-anchor="end" font-family="{MONO}" font-size="12.5">'
             f'<tspan fill="{t["fg"]}" font-weight="600">{pct}%</tspan>'
             f'<tspan fill="{t["subtle"]}"> ({cnt})</tspan></text>'
         )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="244" viewBox="0 0 {CARD_WIDTH} 244" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream languages">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CARD_WIDTH}" height="239" viewBox="0 0 {CARD_WIDTH} 239" fill="none" role="img" aria-label="{esc(DISPLAY_NAME)} upstream languages">
 {ANIM_CSS}
   <rect x="1.5" y="1.5" width="401" height="236" rx="8" fill="{t["canvas"]}" stroke="{t["border"]}" stroke-width="1"/>
   <text x="20" y="30" fill="{t["fg"]}" font-family="{SANS}" font-size="14.5" font-weight="600">Languages</text>
@@ -759,12 +769,29 @@ def picture_tag(base: str, hashes: dict[str, str], width: str, alt: str) -> str:
     )
 
 
-def render_readme(hashes: dict[str, str]) -> str:
+def counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def repo_alt(repo: RepoStat) -> str:
+    parts = [counted(n, noun) for n, noun in ((repo.merged_prs, "PR"), (repo.issues, "issue")) if n]
+    return f"{repo.short_name} {' and '.join(parts)}"
+
+
+def render_readme(hashes: dict[str, str], m: ProfileMetrics) -> str:
     w = str(CARD_WIDTH)
-    card_id = picture_tag("card-identity", hashes, w, f"{DISPLAY_NAME} identity and upstream metrics")
-    card_orbit = picture_tag("card-orbit", hashes, w, f"{DISPLAY_NAME} upstream orbit map")
-    card_repos = picture_tag("card-repos", hashes, w, f"{DISPLAY_NAME} upstream repositories")
-    card_langs = picture_tag("card-langs", hashes, w, f"{DISPLAY_NAME} upstream languages")
+    id_alt = (
+        f"{DISPLAY_NAME} (@{USERNAME}): {counted(m.merged_prs, 'merged PR')}, "
+        f"{m.upstream_repos} {'repository' if m.upstream_repos == 1 else 'repositories'}, "
+        f"{counted(m.bug_reports, 'bug report')}, {counted(m.field_notes, 'field note')}"
+    )
+    orbit_alt = f"Orbit map of upstream projects: {', '.join(r.short_name for r in m.orbit)}"
+    repos_alt = f"Upstream repositories: {', '.join(repo_alt(r) for r in m.footprint)}"
+    langs_alt = f"Languages by contribution: {', '.join(f'{name} {pct}%' for name, pct, _ in m.languages)}"
+    card_id = picture_tag("card-identity", hashes, w, id_alt)
+    card_orbit = picture_tag("card-orbit", hashes, w, orbit_alt)
+    card_repos = picture_tag("card-repos", hashes, w, repos_alt)
+    card_langs = picture_tag("card-langs", hashes, w, langs_alt)
     return (
         f'<p align="center">\n'
         f'  <a href="{BLOG_URL}">{card_id}</a>\n'
@@ -799,7 +826,7 @@ def write_outputs(root: Path, metrics: ProfileMetrics) -> dict[str, str]:
         (assets_dir / filename).write_text(content, encoding="utf-8")
         hashes[filename] = short_hash(content)
 
-    (root / "README.md").write_text(render_readme(hashes), encoding="utf-8")
+    (root / "README.md").write_text(render_readme(hashes, metrics), encoding="utf-8")
     return hashes
 
 

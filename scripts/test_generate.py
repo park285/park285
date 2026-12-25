@@ -1,5 +1,7 @@
 import io
 import json
+import math
+import re
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -149,6 +151,52 @@ class GenerateProfileTests(unittest.TestCase):
             repos,
             [{"nameWithOwner": "tokio-rs/tokio", "language": "Rust", "stars": 28000}],
         )
+
+    def test_reduced_motion_stops_every_moving_element(self) -> None:
+        m = generate.compute_metrics(SAMPLE_SNAPSHOT)
+        for fn in (generate.render_identity_card, generate.render_orbit_card, generate.render_languages_card):
+            root = ET.fromstring(fn(m, "dark"))
+            parents = {child: parent for parent in root.iter() for child in parent}
+            for el in root.iter():
+                if el.tag.rsplit("}", 1)[-1] not in ("animateMotion", "animateTransform"):
+                    continue
+                classes: set[str] = set()
+                node = el
+                while node in parents:
+                    node = parents[node]
+                    classes.update(node.get("class", "").split())
+                self.assertIn("motion-only", classes)
+
+    def test_drifting_dashes_loop_without_a_jump(self) -> None:
+        m = generate.compute_metrics(SAMPLE_SNAPSHOT)
+        for fn in (generate.render_orbit_card, generate.render_languages_card):
+            svg = fn(m, "dark")
+            (drift,) = map(int, re.findall(r"stroke-dashoffset: -(\d+);", svg))
+            tracks = [el for el in ET.fromstring(svg).iter() if el.get("class") == "orbit-inner-track"]
+            self.assertTrue(tracks)
+            for el in tracks:
+                period = sum(int(v) for v in el.attrib["stroke-dasharray"].split())
+                self.assertEqual(drift % period, 0)
+                self.assertEqual(int(el.attrib["pathLength"]) % period, 0)
+
+    def test_outer_orbit_labels_stay_outside_the_ring(self) -> None:
+        outer = max(r for r, _, _ in generate.ORBIT_SLOTS)
+        for r, deg, anchor in generate.ORBIT_SLOTS:
+            if r != outer:
+                continue
+            x, y = r * math.cos(math.radians(deg)), r * math.sin(math.radians(deg))
+            start = x + (11.5 if anchor == "start" else -11.5)
+            for corner_y in (y - 5.0, y + 5.0):
+                self.assertGreater(math.hypot(start, corner_y), outer + 1.0)
+
+    def test_readme_alt_text_carries_the_numbers(self) -> None:
+        m = generate.compute_metrics(SAMPLE_SNAPSHOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            generate.write_outputs(Path(tmp), m)
+            readme = (Path(tmp) / "README.md").read_text(encoding="utf-8")
+        self.assertIn("6 merged PRs, 10 repositories, 10 bug reports, 7 field notes", readme)
+        self.assertIn("quinn 1 PR and 2 issues", readme)
+        self.assertIn("Go 44%", readme)
 
     def test_empty_snapshot_does_not_crash(self) -> None:
         m = generate.compute_metrics({"prs": [], "issues": [], "field_notes": 0})
