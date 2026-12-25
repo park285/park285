@@ -192,13 +192,96 @@ class GenerateProfileTests(unittest.TestCase):
             resting = [el.text or "" for el in root.iter("tspan") if float(el.attrib["y"]) == 147]
             self.assertEqual("".join(resting), generate.format_kpi(value))
 
-    def test_orbit_pass_finds_the_closest_approach(self) -> None:
-        rx, ry, tilt = 108.0, 17.0, -14
-        for theta, expected in ((180, 0.5), (90, 0.25), (270, 0.75)):
-            lx, ly = rx * math.cos(math.radians(theta)), ry * math.sin(math.radians(theta))
-            a = math.radians(tilt)
-            px, py = lx * math.cos(a) - ly * math.sin(a), lx * math.sin(a) + ly * math.cos(a)
-            self.assertAlmostEqual(generate.orbit_pass(px, py, rx, ry, tilt), expected, places=2)
+    def test_pulse_fires_when_the_comet_reaches_the_node(self) -> None:
+        for orbit in generate.COMET_ORBITS:
+            for deg in (40, 90, 180, 290):
+                swing = math.radians(deg)
+                found, at = generate.nearest_pass(*generate.orbit_point(orbit, swing), generate.COMET_ORBITS)
+                self.assertIs(found, orbit)
+                self.assertAlmostEqual(
+                    (at / orbit.period + orbit.phase) % 1.0, generate.orbit_time(orbit, swing), places=3
+                )
+
+    def test_comet_heads_stay_on_their_rails(self) -> None:
+        m = generate.compute_metrics(SAMPLE_SNAPSHOT)
+        root = ET.fromstring(generate.render_orbit_card(m, "dark"))
+        ns = "{http://www.w3.org/2000/svg}"
+        parents = {child: parent for parent in root.iter() for child in parent}
+
+        def compose(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, ...]:
+            return (
+                a[0] * b[0] + a[2] * b[1],
+                a[1] * b[0] + a[3] * b[1],
+                a[0] * b[2] + a[2] * b[3],
+                a[1] * b[2] + a[3] * b[3],
+                a[0] * b[4] + a[2] * b[5] + a[4],
+                a[1] * b[4] + a[3] * b[5] + a[5],
+            )
+
+        def rotation(deg: float) -> tuple[float, ...]:
+            a = math.radians(deg)
+            return (math.cos(a), math.sin(a), -math.sin(a), math.cos(a), 0, 0)
+
+        def matrix(el: ET.Element, clock: float) -> tuple[float, ...]:
+            out: tuple[float, ...] = (1, 0, 0, 1, 0, 0)
+            for name, args in re.findall(r"(\w+)\(([^)]*)\)", el.get("transform", "")):
+                v = [float(n) for n in args.split()]
+                if name == "rotate":
+                    out = compose(out, rotation(v[0]))
+                elif name == "scale":
+                    out = compose(out, (v[0], 0, 0, v[-1], 0, 0))
+                else:
+                    out = compose(out, (1, 0, 0, 1, v[0], v[1] if len(v) > 1 else 0))
+            spin = el.find(f"{ns}animateTransform[@type='rotate']")
+            if spin is not None:
+                values = [float(n) for n in spin.attrib["values"].split(";")]
+                times = [float(n) for n in spin.attrib["keyTimes"].split(";")]
+                self.assertEqual(times, sorted(times))
+                self.assertEqual((times[0], times[-1]), (0, 1))
+                at = (clock - float(spin.attrib["begin"][:-1])) / float(spin.attrib["dur"][:-1]) % 1.0
+                k = next(i for i in range(1, len(times)) if at <= times[i])
+                mix = (at - times[k - 1]) / (times[k] - times[k - 1])
+                out = compose(out, rotation(values[k - 1] + (values[k] - values[k - 1]) * mix))
+            return out
+
+        comets = [g for g in root.iter(f"{ns}g") if g.get("mask") == "url(#orbitDepth)"]
+        self.assertEqual(len(comets), len(generate.COMET_ORBITS))
+        for frame in comets:
+            rail = frame.find(f"{ns}ellipse")
+            moving = frame.find(f"{ns}g[@class='motion-only fade-in']")
+            assert rail is not None and moving is not None
+            head = next(el for el in moving.iter(f"{ns}circle"))
+            for clock in (0.0, 1.7, 5.3, 9.9, 14.2, 31.4):
+                chain: tuple[float, ...] = (1, 0, 0, 1, 0, 0)
+                node = parents[head]
+                while node is not frame:
+                    chain = compose(matrix(node, clock), chain)
+                    node = parents[node]
+                x = (chain[4] - float(rail.attrib["cx"])) / float(rail.attrib["rx"])
+                y = chain[5] / float(rail.attrib["ry"])
+                self.assertAlmostEqual(math.hypot(x, y), 1.0, places=4)
+                upright = compose(matrix(frame, clock), chain)
+                for got, want in zip(upright[:4], (1, 0, 0, 1)):
+                    self.assertAlmostEqual(got, want, places=4)
+
+    def test_comets_follow_distinct_paths_and_speed_up_near_the_core(self) -> None:
+        orbits = generate.COMET_ORBITS
+        self.assertEqual(len({o.heading for o in orbits}), len(orbits))
+        self.assertEqual(len({o.period for o in orbits}), len(orbits))
+        for orbit in orbits:
+            near_core = generate.orbit_time(orbit, math.radians(270)) - generate.orbit_time(orbit, math.radians(90))
+            self.assertLess(near_core, 0.4)
+
+    def test_comet_rails_never_run_under_a_label(self) -> None:
+        halo, longest = 2.0, 11 * 7.3
+        rails = [generate.orbit_point(o, math.tau * k / 720) for o in generate.COMET_ORBITS for k in range(720)]
+        for r, deg, anchor in generate.ORBIT_SLOTS:
+            x, y = r * math.cos(math.radians(deg)), r * math.sin(math.radians(deg))
+            left = x + 11.5 if anchor == "start" else x - 11.5 - longest
+            top, bottom = y + 4.2 - 9.2, y + 4.2 + 2.6
+            for px, py in rails:
+                gap = math.hypot(max(left - px, 0, px - left - longest), max(top - py, 0, py - bottom))
+                self.assertGreater(gap, halo)
 
     def test_outer_orbit_labels_stay_outside_the_ring(self) -> None:
         outer = max(r for r, _, _ in generate.ORBIT_SLOTS)
